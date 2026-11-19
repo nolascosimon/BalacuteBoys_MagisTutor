@@ -1,45 +1,60 @@
 openapi: 3.0.3
 info:
   title: MagisTutor API
-  version: 0.1.0
+  version: 1.0.0
   description: |
-    REST API for MagisTutor, a volunteer tutoring platform for Xavier University - Ateneo de Cagayan.
-    It connects students who need academic help with peer tutors (upper-year volunteers), instructors,
-    and student organizations. Every request and session belongs to one of three panels:
-    peer-to-peer, instructor, or organization.
+    REST API for MagisTutor, a free volunteer tutoring platform for XU students. A student posts a help request, tutors offer session times, and the student accepts one offer. After the session both sides confirm it and the student rates the tutor. Confirmed sessions are added to the tutor's volunteer hours.
 
-    Users sign up with their XU email. Protected routes need a bearer token from the login route.
-    This file documents our own API only. EmailJS and Jitsi Meet are called by the frontend and are not described here.
+    The account roles are student, tutor, instructor, and admin. Instructors need an admin's approval (verificationStatus) before they can offer sessions. Officers are not an account role. A user is an officer of one organization through memberRole.
+
+    Every help request belongs to a panel: peer (answered by tutors), instructor (answered by verified instructors), or organization (answered by the tutors and officers of one organization).
+
+    Signing up needs an XU email. All routes except /auth/register and /auth/login need a bearer token.
+
+    Request statuses are open, matched, and completed. Session statuses are offered, accepted, completed, and cancelled. Accepting an offer matches the request. Cancelling an accepted session reopens the request for other tutors. When both sides confirm a session, the session and its request become completed.
+
+    Who can view what:
+    - Accounts: the user and admins.
+    - Help requests: the student who posted it, the tutors and instructors who can see its panel, officers of its organization, and admins.
+    - Sessions: the student, the tutor, officers of the request's organization, and admins.
+    - Feedback: any logged in user can see the ratings of a tutor. The feedback of one session is limited to its student, its tutor, officers, and admins.
+    - Volunteer hours: the tutor or instructor, officers (for the org they are in only), and admins.
+    - Organization summary: officers and admins. Members can also see the member list.
+
   contact:
     name: Balacute Boys
 servers:
-  - url: http://localhost:5000/api/v1
-    description: Local development server
+- url: http://localhost:5000/api/v1
+  description: Local development server
 tags:
-  - name: Auth
-    description: Registration and login
-  - name: Users
-    description: User accounts and roles
-  - name: Organizations
-    description: Student organizations and instructor groups that run their own tutoring panel
-  - name: Tutor Subjects
-    description: Subjects a tutor or instructor can teach
-  - name: Requests
-    description: Help requests posted by students
-  - name: Sessions
-    description: Session offers, bookings, and confirmation
-  - name: Feedback
-    description: Ratings and comments after a session
-  - name: Hours
-    description: Volunteer hours of tutors
+- name: Auth
+  description: Registration and login
+- name: Users
+  description: User accounts and roles
+- name: Organizations
+  description: Student organizations and instructor groups that run their own tutoring panel
+- name: Tutor Subjects
+  description: Subjects a tutor can teach
+- name: Requests
+  description: Help requests posted by students
+- name: Sessions
+  description: Session offers, booking, schedule changes, cancelling, and confirmation
+- name: Feedback
+  description: Ratings and comments after a completed session
+- name: Hours
+  description: Volunteer hours of tutors
 security:
-  - bearerAuth: []
+- bearerAuth: []
 paths:
   /auth/register:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Register a new account
-      description: Creates an account using an XU email. New accounts start with the student role unless a tutor or instructor role is requested, and an admin can change roles later.
+      description: |
+        Creates an account with an XU email (@my.xu.edu.ph). The role can be student, tutor, or instructor, and it defaults to student. Admin accounts cannot be registered here.
+        Students and tutors are verified right away. An instructor account starts as pending and cannot offer sessions until an admin approves it.
+        Returns 409 if the email is already registered.
       security: []
       requestBody:
         required: true
@@ -48,12 +63,12 @@ paths:
             schema:
               $ref: '#/components/schemas/RegisterInput'
             example:
-              name: Juan Dela Cruz
-              email: 2022-12345@xu.edu.ph
-              password: Sample123!
+              name: Simon Nolasco
+              email: 20240031611@my.xu.edu.ph
+              password: <password>
               role: student
-              course: BS Computer Science
-              yearLevel: 2
+              course: BS Information Technology
+              yearLevel: 3
       responses:
         '201':
           description: Account created
@@ -63,20 +78,23 @@ paths:
                 $ref: '#/components/schemas/User'
               example:
                 id: 12
-                name: Juan Dela Cruz
-                email: 2022-12345@xu.edu.ph
+                name: Simon Nolasco
+                email: 20240031611@my.xu.edu.ph
                 role: student
-                course: BS Computer Science
-                yearLevel: 2
-                createdAt: '2026-11-03T08:30:00Z'
+                verificationStatus: verified
+                course: BS Information Technology
+                yearLevel: 3
+                createdAt: '2026-11-03T08:30:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
           $ref: '#/components/responses/Conflict'
   /auth/login:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Log in and get an access token
+      description: Returns a bearer token for the account. Returns 401 if the email or password is wrong.
       security: []
       requestBody:
         required: true
@@ -85,8 +103,8 @@ paths:
             schema:
               $ref: '#/components/schemas/LoginInput'
             example:
-              email: 2022-12345@xu.edu.ph
-              password: Sample123!
+              email: 20240031611@my.xu.edu.ph
+              password: <password>
       responses:
         '200':
           description: Login successful
@@ -95,7 +113,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthToken'
               example:
-                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.sample.token
+                accessToken: <jwt-access-token>
                 tokenType: Bearer
                 expiresIn: 3600
         '400':
@@ -104,47 +122,46 @@ paths:
           $ref: '#/components/responses/Unauthorized'
   /users:
     get:
-      tags: [Users]
+      tags:
+      - Users
       summary: List users
-      description: Admin only. Supports filtering by role and searching by name or email.
+      description: |
+        Admin only. Can filter by role or verificationStatus and search by name or email.
+        Use verificationStatus=pending to see the instructors waiting for approval.
       parameters:
-        - name: role
-          in: query
-          schema:
-            $ref: '#/components/schemas/Role'
-        - name: search
-          in: query
-          description: Matches part of a name or email
-          schema:
-            type: string
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+      - name: role
+        in: query
+        schema:
+          $ref: '#/components/schemas/Role'
+      - name: verificationStatus
+        in: query
+        schema:
+          $ref: '#/components/schemas/VerificationStatus'
+      - name: search
+        in: query
+        description: Matches part of a name or email
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
       responses:
         '200':
-          description: List of users
+          description: A page of users
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/User'
-                  page:
-                    type: integer
-                  total:
-                    type: integer
+                $ref: '#/components/schemas/UserList'
               example:
                 data:
-                  - id: 12
-                    name: Juan Dela Cruz
-                    email: 2022-12345@xu.edu.ph
-                    role: student
-                    course: BS Computer Science
-                    yearLevel: 2
-                    createdAt: '2026-11-03T08:30:00Z'
+                - id: 12
+                  name: Simon Nolasco
+                  email: 20240031611@my.xu.edu.ph
+                  role: student
+                  course: BS Information Technology
+                  yearLevel: 3
+                  createdAt: '2026-11-03T08:30:00+08:00'
                 page: 1
+                limit: 20
                 total: 1
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -152,10 +169,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
   /users/{userId}:
     parameters:
-      - $ref: '#/components/parameters/UserId'
+    - $ref: '#/components/parameters/UserId'
     get:
-      tags: [Users]
+      tags:
+      - Users
       summary: Get a user
+      description: Only the user or an admin can see the full account. Anyone else gets 403.
       responses:
         '200':
           description: The user
@@ -163,14 +182,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+              example:
+                id: 12
+                name: Simon Nolasco
+                email: 20240031611@my.xu.edu.ph
+                role: student
+                course: BS Information Technology
+                yearLevel: 3
+                createdAt: '2026-11-03T08:30:00+08:00'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-    put:
-      tags: [Users]
+    patch:
+      tags:
+      - Users
       summary: Update a user
-      description: A user can edit their own profile. Only an admin can change the role.
+      description: |
+        The user or an admin can update the account. Send only the fields that should change. The email cannot be changed.
+        An admin approves or rejects an instructor by setting verificationStatus to verified or rejected. Nobody else can set it (403), and it only applies to instructors (400 otherwise).
+        Users can switch their own role between student and tutor. Only an admin can set instructor or admin, or change another user's role.
+        Switching away from tutor returns 409 while the user has offered or accepted sessions. Switching away from student returns 409 while the user has open or matched requests.
+        When an instructor is rejected, their offered sessions are cancelled and their accepted sessions stay.
       requestBody:
         required: true
         content:
@@ -178,9 +213,7 @@ paths:
             schema:
               $ref: '#/components/schemas/UserUpdate'
             example:
-              name: Juan P. Dela Cruz
-              course: BS Computer Science
-              yearLevel: 3
+              yearLevel: 4
       responses:
         '200':
           description: Updated user
@@ -188,6 +221,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+              example:
+                id: 12
+                name: Simon Nolasco
+                email: 20240031611@my.xu.edu.ph
+                role: student
+                course: BS Information Technology
+                yearLevel: 4
+                createdAt: '2026-11-03T08:30:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -196,10 +237,17 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
     delete:
-      tags: [Users]
+      tags:
+      - Users
       summary: Delete a user
-      description: Admin only. Removes the account.
+      description: |
+        Admin only. An admin cannot delete their own account (409).
+        The user's open requests are deleted together with their offers. Their offered and accepted sessions are cancelled, and a request whose accepted session is cancelled goes back to open. Their tutor subjects and organization memberships are removed.
+        Completed sessions and feedback are kept so the other person's hours and history stay correct, and the deleted user is shown as Deleted user.
+        If the user is the last officer of an organization, the delete returns 409 until another officer is added.
       responses:
         '204':
           description: User deleted
@@ -209,48 +257,98 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-  /organizations:
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tutors/{tutorId}/hours:
+    parameters:
+    - $ref: '#/components/parameters/TutorId'
     get:
-      tags: [Organizations]
-      summary: List organizations
+      tags:
+      - Hours
+      summary: Get volunteer hours of a tutor
+      description: |
+        Adds up the hours of completed sessions. Each session counts durationMinutes / 60, and the total is rounded to 2 decimals. Cancelled sessions and sessions confirmed by only one side do not count. A session is counted on the date of its startTime (Manila time).
+        averageRating is the average of the ratings for the counted sessions, or null if there are none. The from and to dates are inclusive, and from after to returns 400. With organizationId, only sessions of that organization's requests are counted.
+        The tutor or instructor can see their own hours, and so can an admin. An officer can see a member's hours only when organizationId is given. Anyone else gets 403.
       parameters:
-        - name: type
-          in: query
-          schema:
-            $ref: '#/components/schemas/OrganizationType'
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date
+      - name: organizationId
+        in: query
+        schema:
+          type: integer
       responses:
         '200':
-          description: List of organizations
+          description: Volunteer hours
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Organization'
-                  page:
-                    type: integer
-                  total:
-                    type: integer
+                $ref: '#/components/schemas/VolunteerHours'
+              example:
+                tutorId: 21
+                totalHours: 0.75
+                sessionsCompleted: 1
+                averageRating: 5
+                entries:
+                - sessionId: 88
+                  date: '2026-11-06'
+                  subject: Automata Theory
+                  hours: 0.75
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /organizations:
+    get:
+      tags:
+      - Organizations
+      summary: List organizations
+      description: Any logged-in user can list organizations, so students can pick one when they post an organization request.
+      parameters:
+      - name: type
+        in: query
+        schema:
+          $ref: '#/components/schemas/OrganizationType'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of organizations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationList'
               example:
                 data:
-                  - id: 3
-                    name: XU Computer Science Society
-                    type: student_org
-                    description: Peer tutoring for CS and IT subjects
-                    createdAt: '2026-11-03T09:00:00Z'
+                - id: 3
+                  name: XCites
+                  type: student_org
+                  description: Peer tutoring for CS and IT subjects
+                  createdAt: '2026-11-03T09:00:00+08:00'
                 page: 1
+                limit: 20
                 total: 1
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
-      tags: [Organizations]
+      tags:
+      - Organizations
       summary: Create an organization
-      description: Admin only. The creating admin can then add officers as members.
+      description: |
+        Admin only. The admin then adds the first officer with POST /organizations/{orgId}/members.
+        Returns 409 if the name is already used.
       requestBody:
         required: true
         content:
@@ -258,7 +356,7 @@ paths:
             schema:
               $ref: '#/components/schemas/OrganizationInput'
             example:
-              name: XU Computer Science Society
+              name: XCites
               type: student_org
               description: Peer tutoring for CS and IT subjects
       responses:
@@ -268,6 +366,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Organization'
+              example:
+                id: 3
+                name: XCites
+                type: student_org
+                description: Peer tutoring for CS and IT subjects
+                createdAt: '2026-11-03T09:00:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -278,10 +382,12 @@ paths:
           $ref: '#/components/responses/Conflict'
   /organizations/{orgId}:
     parameters:
-      - $ref: '#/components/parameters/OrgId'
+    - $ref: '#/components/parameters/OrgId'
     get:
-      tags: [Organizations]
+      tags:
+      - Organizations
       summary: Get an organization
+      description: Any logged-in user can view an organization.
       responses:
         '200':
           description: The organization
@@ -289,20 +395,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Organization'
+              example:
+                id: 3
+                name: XCites
+                type: student_org
+                description: Peer tutoring for CS and IT subjects
+                createdAt: '2026-11-03T09:00:00+08:00'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     put:
-      tags: [Organizations]
+      tags:
+      - Organizations
       summary: Update an organization
-      description: Allowed for admins and officers of that organization.
+      description: |
+        Officers of the organization or an admin. Send the whole object.
+        Returns 409 if the new name is already used.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/OrganizationInput'
+            example:
+              name: XCites
+              type: student_org
+              description: Free peer tutoring for CS and IT subjects
       responses:
         '200':
           description: Updated organization
@@ -310,6 +429,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Organization'
+              example:
+                id: 3
+                name: XCites
+                type: student_org
+                description: Free peer tutoring for CS and IT subjects
+                createdAt: '2026-11-03T09:00:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -318,10 +443,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
     delete:
-      tags: [Organizations]
+      tags:
+      - Organizations
       summary: Delete an organization
-      description: Admin only.
+      description: |
+        Admin only. Returns 409 while the organization still has open or matched requests.
+        Completed sessions, feedback, and hours are kept. The memberships are removed with the organization.
       responses:
         '204':
           description: Organization deleted
@@ -331,34 +461,48 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /organizations/{orgId}/members:
     parameters:
-      - $ref: '#/components/parameters/OrgId'
+    - $ref: '#/components/parameters/OrgId'
     get:
-      tags: [Organizations]
+      tags:
+      - Organizations
       summary: List members of an organization
+      description: Members and officers of the organization can see the list, and so can an admin. Anyone else gets 403.
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
       responses:
         '200':
-          description: Members of the organization
+          description: A page of members
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/OrganizationMember'
+                $ref: '#/components/schemas/MemberList'
               example:
+                data:
                 - userId: 21
-                  name: Maria Santos
+                  name: Zacki Balacuit
                   memberRole: officer
-                  joinedAt: '2026-11-03T09:15:00Z'
+                  joinedAt: '2026-11-03T09:15:00+08:00'
+                page: 1
+                limit: 20
+                total: 1
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
     post:
-      tags: [Organizations]
+      tags:
+      - Organizations
       summary: Add a member to an organization
-      description: Allowed for admins and officers of that organization.
+      description: |
+        Officers of the organization or an admin. Only an admin can add the first officer of a new organization.
+        Returns 404 if the user does not exist and 409 if they are already a member. A memberRole of tutor or officer needs a tutor account or a verified instructor (400 otherwise). Students can join as member.
       requestBody:
         required: true
         content:
@@ -367,7 +511,7 @@ paths:
               $ref: '#/components/schemas/MemberInput'
             example:
               userId: 21
-              memberRole: tutor
+              memberRole: officer
       responses:
         '201':
           description: Member added
@@ -375,6 +519,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OrganizationMember'
+              example:
+                userId: 21
+                name: Zacki Balacuit
+                memberRole: officer
+                joinedAt: '2026-11-03T09:15:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -387,11 +536,54 @@ paths:
           $ref: '#/components/responses/Conflict'
   /organizations/{orgId}/members/{userId}:
     parameters:
-      - $ref: '#/components/parameters/OrgId'
-      - $ref: '#/components/parameters/UserId'
+    - $ref: '#/components/parameters/OrgId'
+    - $ref: '#/components/parameters/UserId'
+    patch:
+      tags:
+      - Organizations
+      summary: Change the role of a member
+      description: |
+        Officers of the organization or an admin can change a member's role to officer, tutor, or member. An officer cannot change roles in another organization (403).
+        Returns 404 if the user is not a member. A memberRole of tutor or officer needs a tutor account or a verified instructor (400 otherwise).
+        The last officer cannot be changed to another role (409), so promote someone else first.
+        When a member stops being a tutor or officer, their offered sessions on the organization's requests are cancelled. Their accepted sessions stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberUpdate'
+            example:
+              memberRole: officer
+      responses:
+        '200':
+          description: The member with the new role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMember'
+              example:
+                userId: 22
+                name: Joaquin Bonita
+                memberRole: officer
+                joinedAt: '2026-11-03T09:20:00+08:00'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
     delete:
-      tags: [Organizations]
+      tags:
+      - Organizations
       summary: Remove a member from an organization
+      description: |
+        Officers of the organization or an admin. The last officer cannot be removed (409).
+        The removed member's offered sessions on the organization's requests are cancelled. Their accepted and completed sessions stay.
       responses:
         '204':
           description: Member removed
@@ -401,13 +593,19 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /organizations/{orgId}/summary:
     parameters:
-      - $ref: '#/components/parameters/OrgId'
+    - $ref: '#/components/parameters/OrgId'
     get:
-      tags: [Organizations]
-      summary: Organizational Tutoring Overview
-      description: Track your community impact in real time with live counts of pending requests, finished sessions, and logged volunteer hours.
+      tags:
+      - Organizations
+      summary: Organizational tutoring overview
+      description: |
+        Officers of the organization or an admin.
+        openRequests counts the open requests of the organization. completedSessions and totalVolunteerHours count the completed sessions on its requests (hours are durationMinutes / 60, rounded to 2 decimals).
+        activeTutors counts tutors and officers with at least one accepted or completed session there. averageRating is the average rating of those sessions, or null.
       responses:
         '200':
           description: Summary numbers for the organization
@@ -430,36 +628,45 @@ paths:
           $ref: '#/components/responses/NotFound'
   /tutor-subjects:
     get:
-      tags: [Tutor Subjects]
+      tags:
+      - Tutor Subjects
       summary: List tutor subjects
+      description: Any logged-in user. Can filter by tutorId or by subject name (partial match).
       parameters:
-        - name: tutorId
-          in: query
-          schema:
-            type: integer
-        - name: subject
-          in: query
-          schema:
-            type: string
+      - name: tutorId
+        in: query
+        schema:
+          type: integer
+      - name: subject
+        in: query
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
       responses:
         '200':
-          description: List of tutor subjects
+          description: A page of tutor subjects
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/TutorSubject'
+                $ref: '#/components/schemas/TutorSubjectList'
               example:
+                data:
                 - id: 7
                   tutorId: 21
                   subject: Automata Theory
+                page: 1
+                limit: 20
+                total: 1
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
-      tags: [Tutor Subjects]
+      tags:
+      - Tutor Subjects
       summary: Add a subject a tutor can teach
-      description: Tutors and instructors can add subjects to their own profile.
+      description: |
+        Tutors and verified instructors add a subject to their own profile. Returns 409 if they already have it (not case sensitive).
+        A tutor can only offer sessions for requests whose subject is in this list.
       requestBody:
         required: true
         content:
@@ -475,6 +682,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TutorSubject'
+              example:
+                id: 7
+                tutorId: 21
+                subject: Automata Theory
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -485,14 +696,12 @@ paths:
           $ref: '#/components/responses/Conflict'
   /tutor-subjects/{subjectId}:
     parameters:
-      - name: subjectId
-        in: path
-        required: true
-        schema:
-          type: integer
+    - $ref: '#/components/parameters/SubjectId'
     delete:
-      tags: [Tutor Subjects]
+      tags:
+      - Tutor Subjects
       summary: Remove a subject from a tutor profile
+      description: The tutor or instructor who owns the subject, or an admin. Existing sessions are not changed. The subject only stops new offers.
       responses:
         '204':
           description: Subject removed
@@ -504,74 +713,78 @@ paths:
           $ref: '#/components/responses/NotFound'
   /requests:
     get:
-      tags: [Requests]
-      summary: Lists help requests
-      description: Tutors and instructors browse requests here. Use the panel and organizationId filters to show only what belongs to a given panel.
+      tags:
+      - Requests
+      summary: List help requests
+      description: |
+        Students only see their own requests, and the studentId filter is ignored for them.
+        Tutors see peer requests and the organization requests of organizations where they are a tutor or officer. Verified instructors see instructor requests and the same organization requests. Pending or rejected instructors get 403.
+        Officers also see every request of their own organization, and admins see everything.
+        Tutors and instructors usually filter with status=open. The yearLevel filter is a stretch feature and matches the year level of the student who posted the request.
       parameters:
-        - name: subject
-          in: query
-          schema:
-            type: string
-        - name: yearLevel
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 5
-        - name: status
-          in: query
-          schema:
-            $ref: '#/components/schemas/RequestStatus'
-        - name: panel
-          in: query
-          schema:
-            $ref: '#/components/schemas/Panel'
-        - name: organizationId
-          in: query
-          schema:
-            type: integer
-        - name: studentId
-          in: query
-          schema:
-            type: integer
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+      - name: subject
+        in: query
+        description: Partial match on the subject
+        schema:
+          type: string
+      - name: yearLevel
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 5
+      - name: status
+        in: query
+        schema:
+          $ref: '#/components/schemas/RequestStatus'
+      - name: panel
+        in: query
+        schema:
+          $ref: '#/components/schemas/Panel'
+      - name: organizationId
+        in: query
+        schema:
+          type: integer
+      - name: studentId
+        in: query
+        schema:
+          type: integer
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
       responses:
         '200':
-          description: List of help requests
+          description: A page of help requests
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/HelpRequest'
-                  page:
-                    type: integer
-                  total:
-                    type: integer
+                $ref: '#/components/schemas/HelpRequestList'
               example:
                 data:
-                  - id: 40
-                    studentId: 12
-                    subject: Networking 1
-                    topic: Introduction to Networks
-                    preferredSchedule: Weekdays after 3 PM
-                    mode: in_person
-                    panel: peer
-                    organizationId: null
-                    status: open
-                    createdAt: '2026-11-03T10:00:00Z'
+                - id: 40
+                  studentId: 12
+                  studentYearLevel: 2
+                  subject: Automata Theory
+                  topic: Finite automata and regular expressions
+                  preferredSchedule: Weekdays after 3 PM
+                  mode: in_person
+                  panel: peer
+                  organizationId: null
+                  status: open
+                  createdAt: '2026-11-03T10:00:00+08:00'
                 page: 1
+                limit: 20
                 total: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
-      tags: [Requests]
+      tags:
+      - Requests
       summary: Post a help request
-      description: Students post a request for one of the three panels. Organization requests need an organizationId.
+      description: |
+        Students only. The request starts as open, and studentYearLevel is copied from the student's profile.
+        For an organization request, organizationId is required and the student must be a member of that organization (403 otherwise). For the other panels it must be left out or null (400).
       requestBody:
         required: true
         content:
@@ -579,8 +792,8 @@ paths:
             schema:
               $ref: '#/components/schemas/HelpRequestInput'
             example:
-              subject: Networking 1
-              topic: Introduction to Networks
+              subject: Automata Theory
+              topic: Finite automata and regular expressions
               preferredSchedule: Weekdays after 3 PM
               mode: in_person
               panel: peer
@@ -591,6 +804,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HelpRequest'
+              example:
+                id: 40
+                studentId: 12
+                studentYearLevel: 2
+                subject: Automata Theory
+                topic: Finite automata and regular expressions
+                preferredSchedule: Weekdays after 3 PM
+                mode: in_person
+                panel: peer
+                organizationId: null
+                status: open
+                createdAt: '2026-11-03T10:00:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -599,10 +824,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
   /requests/{requestId}:
     parameters:
-      - $ref: '#/components/parameters/RequestId'
+    - $ref: '#/components/parameters/RequestId'
     get:
-      tags: [Requests]
+      tags:
+      - Requests
       summary: Get a help request
+      description: The student who posted it, a tutor or instructor who can see that panel (same rules as the list), an officer of the request's organization, or an admin. Anyone else gets 403.
       responses:
         '200':
           description: The help request
@@ -610,20 +837,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HelpRequest'
+              example:
+                id: 40
+                studentId: 12
+                studentYearLevel: 2
+                subject: Automata Theory
+                topic: Finite automata and regular expressions
+                preferredSchedule: Weekdays after 3 PM
+                mode: in_person
+                panel: peer
+                organizationId: null
+                status: open
+                createdAt: '2026-11-03T10:00:00+08:00'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
     put:
-      tags: [Requests]
+      tags:
+      - Requests
       summary: Edit a help request
-      description: Only the student who posted it can edit, and only while it is still open.
+      description: |
+        Only the student who posted it can edit, and only while the request is open. A matched or completed request returns 409.
+        panel and organizationId cannot be changed after posting (400). Existing offers stay valid after an edit.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/HelpRequestInput'
+            example:
+              subject: Automata Theory
+              topic: Finite automata, regular expressions, and DFA minimization
+              preferredSchedule: Weekends
+              mode: online
+              panel: peer
       responses:
         '200':
           description: Updated request
@@ -631,6 +881,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HelpRequest'
+              example:
+                id: 40
+                studentId: 12
+                studentYearLevel: 2
+                subject: Automata Theory
+                topic: Finite automata, regular expressions, and DFA minimization
+                preferredSchedule: Weekends
+                mode: online
+                panel: peer
+                organizationId: null
+                status: open
+                createdAt: '2026-11-03T10:00:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -642,9 +904,14 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
     delete:
-      tags: [Requests]
+      tags:
+      - Requests
       summary: Delete a help request
-      description: The student who posted it or an admin can delete it.
+      description: |
+        The student who posted it or an admin can delete it.
+        A matched request returns 409. Cancel the accepted session first, which reopens the request.
+        A completed request returns 409 so its session, feedback, and hours are kept.
+        Deleting an open request also deletes its offers.
       responses:
         '204':
           description: Request deleted
@@ -654,66 +921,74 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /sessions:
     get:
-      tags: [Sessions]
+      tags:
+      - Sessions
       summary: List sessions
-      description: Returns tutoring sessions, which can be narrowed down by request, tutor, or status.
+      description: |
+        Results are limited to the caller. A student gets the sessions of their own requests without sending any id, including every offer they received.
+        Tutors and instructors get the sessions they offered. Officers also get the sessions of their organization's requests, and admins get all sessions.
+        Use requestId to list the offers for one request.
       parameters:
-        - name: requestId
-          in: query
-          description: Only sessions linked to this help request
-          schema:
-            type: integer
-        - name: tutorId
-          in: query
-          description: Only sessions handled by this tutor
-          schema:
-            type: integer
-        - name: status
-          in: query
-          description: Only sessions in this status
-          schema:
-            $ref: '#/components/schemas/SessionStatus'
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+      - name: requestId
+        in: query
+        description: Only sessions linked to this help request
+        schema:
+          type: integer
+      - name: tutorId
+        in: query
+        description: Only sessions handled by this tutor
+        schema:
+          type: integer
+      - name: status
+        in: query
+        description: Only sessions in this status
+        schema:
+          $ref: '#/components/schemas/SessionStatus'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
       responses:
         '200':
           description: A page of sessions
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Session'
-                  page:
-                    type: integer
-                  total:
-                    type: integer
+                $ref: '#/components/schemas/SessionList'
               example:
                 data:
-                  - id: 88
-                    requestId: 40
-                    tutorId: 21
-                    startTime: '2026-11-06T16:00:00+08:00'
-                    durationMinutes: 45
-                    mode: in_person
-                    place: Main library reading area
-                    meetingLink: null
-                    status: offered
-                    studentConfirmed: false
-                    tutorConfirmed: false
+                - id: 88
+                  requestId: 40
+                  tutorId: 21
+                  studentId: 12
+                  startTime: '2026-11-06T16:00:00+08:00'
+                  durationMinutes: 45
+                  mode: in_person
+                  place: Main library reading area
+                  meetingLink: null
+                  status: offered
+                  studentConfirmed: false
+                  tutorConfirmed: false
                 page: 1
+                limit: 20
                 total: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
-      tags: [Sessions]
+      tags:
+      - Sessions
       summary: Offer a time slot for a help request
-      description: A tutor or instructor proposes a schedule for an open help request. The student who posted the request can then accept or ignore the offer.
+      description: |
+        A tutor or verified instructor offers a time for an open request. The new session is offered.
+        Who can offer: a tutor on a peer request, a verified instructor on an instructor request, and a tutor or officer of the organization (with a tutor account or a verified instructor account) on an organization request. Anyone else gets 403, and pending or rejected instructors always get 403.
+        The tutor must have the request's subject in their tutor subjects (403 otherwise).
+        Returns 409 if the request is not open or the tutor already has an offered or accepted session on it. A request that was reopened after a cancelled session is open again, so any tutor who can see it may offer.
+        startTime must be in the future (400) and must not overlap another offered or accepted session of the same tutor (409).
+        place is required for in_person sessions and meetingLink is required for online sessions (400).
       requestBody:
         required: true
         content:
@@ -737,6 +1012,7 @@ paths:
                 id: 88
                 requestId: 40
                 tutorId: 21
+                studentId: 12
                 startTime: '2026-11-06T16:00:00+08:00'
                 durationMinutes: 45
                 mode: in_person
@@ -757,11 +1033,12 @@ paths:
           $ref: '#/components/responses/Conflict'
   /sessions/{sessionId}:
     parameters:
-      - $ref: '#/components/parameters/SessionId'
+    - $ref: '#/components/parameters/SessionId'
     get:
-      tags: [Sessions]
+      tags:
+      - Sessions
       summary: Get one session
-      description: Returns the details of a single session, including who has confirmed it.
+      description: The tutor of the session, the student who owns the request, an officer of the request's organization, or an admin. Anyone else gets 403.
       responses:
         '200':
           description: The requested session
@@ -773,6 +1050,7 @@ paths:
                 id: 88
                 requestId: 40
                 tutorId: 21
+                studentId: 12
                 startTime: '2026-11-06T16:00:00+08:00'
                 durationMinutes: 45
                 mode: in_person
@@ -783,12 +1061,19 @@ paths:
                 tutorConfirmed: false
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-    put:
-      tags: [Sessions]
+    patch:
+      tags:
+      - Sessions
       summary: Change the schedule or details of a session
-      description: The tutor can freely edit an offer that has not been accepted. After acceptance, either side can propose a new schedule and the other side must agree again.
+      description: |
+        Only the tutor of the session can change it, and the student gets 403. Send only the fields that should change.
+        While the session is offered, the change applies right away. If the session is already accepted, the change applies and the session goes back to offered, so the student has to accept it again with PATCH /sessions/{sessionId}/accept. The request stays matched meanwhile.
+        Completed or cancelled sessions return 409. A student who wants another time cancels the session, which reopens the request.
+        The same checks as creating an offer apply.
       requestBody:
         required: true
         content:
@@ -811,6 +1096,7 @@ paths:
                 id: 88
                 requestId: 40
                 tutorId: 21
+                studentId: 12
                 startTime: '2026-11-07T10:00:00+08:00'
                 durationMinutes: 60
                 mode: online
@@ -830,9 +1116,14 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
     delete:
-      tags: [Sessions]
+      tags:
+      - Sessions
       summary: Cancel a session
-      description: The student or the tutor can cancel any session that has not been completed yet.
+      description: |
+        The tutor or the student of the session can cancel it. The status becomes cancelled and the record is kept. Returns 409 if the session is completed or already cancelled.
+        Cancelling an offered session only removes that offer, and the request stays open.
+        Cancelling an accepted session sets the request back to open, so any tutor who can see it, including the one who cancelled, can offer again.
+        Cancelled sessions do not count toward volunteer hours.
       responses:
         '204':
           description: The session was cancelled
@@ -846,11 +1137,14 @@ paths:
           $ref: '#/components/responses/Conflict'
   /sessions/{sessionId}/accept:
     parameters:
-      - $ref: '#/components/parameters/SessionId'
+    - $ref: '#/components/parameters/SessionId'
     patch:
-      tags: [Sessions]
+      tags:
+      - Sessions
       summary: Accept a session offer
-      description: Only the student who posted the request can do this. The chosen offer becomes accepted, the other offers for the same request are cancelled, and the request is marked as matched.
+      description: |
+        Only the student who posted the request. The session must be offered, its start time must be in the future, and its request must be open, or matched when the tutor changed this same session after it was accepted. Otherwise the route returns 409.
+        The session becomes accepted, the other offered sessions of the request are cancelled, and the request becomes matched.
       responses:
         '200':
           description: The offer was accepted
@@ -862,6 +1156,7 @@ paths:
                 id: 88
                 requestId: 40
                 tutorId: 21
+                studentId: 12
                 startTime: '2026-11-06T16:00:00+08:00'
                 durationMinutes: 45
                 mode: in_person
@@ -880,11 +1175,14 @@ paths:
           $ref: '#/components/responses/Conflict'
   /sessions/{sessionId}/confirm:
     parameters:
-      - $ref: '#/components/parameters/SessionId'
+    - $ref: '#/components/parameters/SessionId'
     patch:
-      tags: [Sessions]
+      tags:
+      - Sessions
       summary: Confirm that the session took place
-      description: The student and the tutor each call this once. After both have confirmed, the session is marked completed and its length is counted toward the tutor's volunteer hours.
+      description: |
+        The tutor and the student each confirm once, and the side is taken from the token. Returns 409 if the session is not accepted, its start time has not passed yet, or the caller already confirmed.
+        After one confirmation the session stays accepted. After both, the session becomes completed, its request becomes completed, and durationMinutes / 60 hours are added to the tutor's volunteer hours.
       responses:
         '200':
           description: The confirmation was recorded
@@ -896,6 +1194,7 @@ paths:
                 id: 88
                 requestId: 40
                 tutorId: 21
+                studentId: 12
                 startTime: '2026-11-06T16:00:00+08:00'
                 durationMinutes: 45
                 mode: in_person
@@ -914,42 +1213,55 @@ paths:
           $ref: '#/components/responses/Conflict'
   /feedback:
     get:
-      tags: [Feedback]
+      tags:
+      - Feedback
       summary: List feedback
-      description: Returns ratings and comments. Use sessionId to see the feedback of one session, or tutorId to see everything a tutor has received.
+      description: |
+        Any logged-in user can see the ratings and comments a tutor received by using tutorId.
+        sessionId returns the feedback of one session and is limited to its student, its tutor, an officer of the request's organization, or an admin (403 otherwise).
+        Only admins can leave both filters out. Everyone else gets 400.
       parameters:
-        - name: sessionId
-          in: query
-          description: Only feedback for this session
-          schema:
-            type: integer
-        - name: tutorId
-          in: query
-          description: Only feedback for sessions taught by this tutor
-          schema:
-            type: integer
+      - name: sessionId
+        in: query
+        description: Only feedback for this session
+        schema:
+          type: integer
+      - name: tutorId
+        in: query
+        description: Only feedback for sessions taught by this tutor
+        schema:
+          type: integer
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
       responses:
         '200':
-          description: The matching feedback entries
+          description: A page of feedback entries
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Feedback'
+                $ref: '#/components/schemas/FeedbackList'
               example:
+                data:
                 - id: 15
                   sessionId: 88
                   raterId: 12
                   rating: 5
                   comment: Very patient and made the topic easy to follow.
-                  createdAt: '2026-11-06T17:00:00Z'
+                  createdAt: '2026-11-06T17:00:00+08:00'
+                page: 1
+                limit: 20
+                total: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
-      tags: [Feedback]
+      tags:
+      - Feedback
       summary: Submit feedback after a completed session
-      description: Lets the student rate the tutor once the session is completed. Each person can leave only one feedback entry per session.
+      description: |
+        Only the student of the session can rate it, and only after it is completed (409 otherwise). Each session can have one feedback entry, and a second one returns 409.
+        The rating counts toward the tutor's average.
       requestBody:
         required: true
         content:
@@ -973,7 +1285,7 @@ paths:
                 raterId: 12
                 rating: 5
                 comment: Very patient and made the topic easy to follow.
-                createdAt: '2026-11-06T17:00:00Z'
+                createdAt: '2026-11-06T17:00:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -986,11 +1298,12 @@ paths:
           $ref: '#/components/responses/Conflict'
   /feedback/{feedbackId}:
     parameters:
-      - $ref: '#/components/parameters/FeedbackId'
+    - $ref: '#/components/parameters/FeedbackId'
     get:
-      tags: [Feedback]
+      tags:
+      - Feedback
       summary: Get one feedback entry
-      description: Returns a single rating and comment by its ID.
+      description: Any logged-in user can view a feedback entry.
       responses:
         '200':
           description: The requested feedback
@@ -1004,15 +1317,16 @@ paths:
                 raterId: 12
                 rating: 5
                 comment: Very patient and made the topic easy to follow.
-                createdAt: '2026-11-06T17:00:00Z'
+                createdAt: '2026-11-06T17:00:00+08:00'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-    put:
-      tags: [Feedback]
+    patch:
+      tags:
+      - Feedback
       summary: Edit feedback
-      description: Only the person who wrote the feedback can change the rating or comment.
+      description: Only the person who wrote it can change it. Send only the fields that should change. The tutor's average rating is recalculated.
       requestBody:
         required: true
         content:
@@ -1035,7 +1349,7 @@ paths:
                 raterId: 12
                 rating: 4
                 comment: Helpful session, but we ran out of time near the end.
-                createdAt: '2026-11-06T17:00:00Z'
+                createdAt: '2026-11-06T17:00:00+08:00'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1045,9 +1359,10 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
-      tags: [Feedback]
+      tags:
+      - Feedback
       summary: Delete feedback
-      description: The person who wrote it, or an admin, can remove the entry.
+      description: The person who wrote it or an admin. The tutor's average rating is recalculated. The session and the hours are not affected, and the student can leave new feedback for that session afterwards.
       responses:
         '204':
           description: The feedback was deleted
@@ -1057,61 +1372,13 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-  /tutors/{tutorId}/hours:
-    parameters:
-      - name: tutorId
-        in: path
-        required: true
-        schema:
-          type: integer
-    get:
-      tags: [Hours]
-      summary: Get volunteer hours of a tutor
-      description: Adds up the duration of completed sessions. Filter by date range or organization.
-      parameters:
-        - name: from
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: to
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: organizationId
-          in: query
-          schema:
-            type: integer
-      responses:
-        '200':
-          description: Volunteer hours
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VolunteerHours'
-              example:
-                tutorId: 21
-                totalHours: 12.5
-                sessionsCompleted: 9
-                averageRating: 4.8
-                entries:
-                  - sessionId: 88
-                    date: '2026-11-06'
-                    subject: Automata Theory
-                    hours: 1
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: Token from POST /auth/login, sent in the Authorization header as Bearer followed by the token
   parameters:
     UserId:
       name: userId
@@ -1121,6 +1388,18 @@ components:
         type: integer
     OrgId:
       name: orgId
+      in: path
+      required: true
+      schema:
+        type: integer
+    TutorId:
+      name: tutorId
+      in: path
+      required: true
+      schema:
+        type: integer
+    SubjectId:
+      name: subjectId
       in: path
       required: true
       schema:
@@ -1162,16 +1441,19 @@ components:
         default: 20
   responses:
     BadRequest:
-      description: The request body or parameters are invalid
+      description: The request body or parameters are missing or invalid
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
           example:
             error: bad_request
-            message: subject is required
+            message: Validation failed
+            details:
+            - field: subject
+              issue: subject is required
     Unauthorized:
-      description: Missing, invalid, or expired token
+      description: Missing, invalid, or expired token, or wrong login credentials
       content:
         application/json:
           schema:
@@ -1198,7 +1480,7 @@ components:
             error: not_found
             message: Resource not found
     Conflict:
-      description: The action conflicts with the current state of the resource
+      description: The action conflicts with the current state of the resource or with a duplicate record
       content:
         application/json:
           schema:
@@ -1209,59 +1491,118 @@ components:
   schemas:
     Error:
       type: object
-      required: [error, message]
+      required:
+      - error
+      - message
       properties:
         error:
           type: string
+          enum:
+          - bad_request
+          - unauthorized
+          - forbidden
+          - not_found
+          - conflict
         message:
           type: string
+        details:
+          type: array
+          description: Field-level problems, present on validation errors
+          items:
+            type: object
+            required:
+            - field
+            - issue
+            properties:
+              field:
+                type: string
+              issue:
+                type: string
     Role:
       type: string
-      enum: [student, tutor, instructor, org_officer, admin]
+      enum:
+      - student
+      - tutor
+      - instructor
+      - admin
+    VerificationStatus:
+      type: string
+      description: Students and tutors are always verified. Instructors start as pending until an admin decides.
+      enum:
+      - pending
+      - verified
+      - rejected
     Panel:
       type: string
-      description: Which tutoring panel a request or session belongs to
-      enum: [peer, instructor, organization]
-    Mode:
-      type: string
-      enum: [online, in_person]
+      description: Which tutoring panel a request belongs to
+      enum:
+      - peer
+      - instructor
+      - organization
     OrganizationType:
       type: string
-      enum: [student_org, department, instructor_group]
+      enum:
+      - student_org
+      - department
+      - instructor_group
+    Mode:
+      type: string
+      enum:
+      - online
+      - in_person
     RequestStatus:
       type: string
-      enum: [open, matched, completed, cancelled]
+      enum:
+      - open
+      - matched
+      - completed
     SessionStatus:
       type: string
-      enum: [offered, accepted, completed, cancelled]
+      enum:
+      - offered
+      - accepted
+      - completed
+      - cancelled
     RegisterInput:
       type: object
-      required: [name, email, password]
+      required:
+      - name
+      - email
+      - password
       properties:
         name:
           type: string
           minLength: 2
+          maxLength: 100
         email:
           type: string
           format: email
-          description: Must be an XU school email
+          pattern: ^[A-Za-z0-9._%+-]+@(my\.)?xu\.edu\.ph$
+          description: Must be an XU school email ending in @xu.edu.ph or @my.xu.edu.ph
         password:
           type: string
           format: password
           minLength: 8
+          maxLength: 72
         role:
           type: string
-          enum: [student, tutor, instructor]
+          enum:
+          - student
+          - tutor
+          - instructor
           default: student
         course:
           type: string
+          maxLength: 100
         yearLevel:
           type: integer
           minimum: 1
           maximum: 5
     LoginInput:
       type: object
-      required: [email, password]
+      required:
+      - email
+      - password
       properties:
         email:
           type: string
@@ -1271,16 +1612,27 @@ components:
           format: password
     AuthToken:
       type: object
+      required:
+      - accessToken
+      - tokenType
+      - expiresIn
       properties:
         accessToken:
           type: string
         tokenType:
           type: string
+          enum:
+          - Bearer
         expiresIn:
           type: integer
           description: Seconds until the token expires
     User:
       type: object
+      required:
+      - id
+      - name
+      - email
+      - role
       properties:
         id:
           type: integer
@@ -1292,73 +1644,168 @@ components:
           format: email
         role:
           $ref: '#/components/schemas/Role'
-        course:
-          type: string
-        yearLevel:
-          type: integer
-        createdAt:
-          type: string
-          format: date-time
-          readOnly: true
-    UserUpdate:
-      type: object
-      properties:
-        name:
-          type: string
+        verificationStatus:
+          $ref: '#/components/schemas/VerificationStatus'
         course:
           type: string
         yearLevel:
           type: integer
           minimum: 1
           maximum: 5
-        role:
-          $ref: '#/components/schemas/Role'
-    OrganizationInput:
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+    UserUpdate:
       type: object
-      required: [name, type]
+      description: Send only the fields that should change. The email and password cannot be changed here.
+      minProperties: 1
       properties:
         name:
           type: string
+          minLength: 2
+          maxLength: 100
+        course:
+          type: string
+          maxLength: 100
+        yearLevel:
+          type: integer
+          minimum: 1
+          maximum: 5
+        role:
+          $ref: '#/components/schemas/Role'
+        verificationStatus:
+          $ref: '#/components/schemas/VerificationStatus'
+    UserList:
+      type: object
+      required:
+      - data
+      - page
+      - limit
+      - total
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+    OrganizationInput:
+      type: object
+      required:
+      - name
+      - type
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
         type:
           $ref: '#/components/schemas/OrganizationType'
         description:
           type: string
+          maxLength: 500
     Organization:
       allOf:
-        - $ref: '#/components/schemas/OrganizationInput'
-        - type: object
-          properties:
-            id:
-              type: integer
-              readOnly: true
-            createdAt:
-              type: string
-              format: date-time
-              readOnly: true
+      - $ref: '#/components/schemas/OrganizationInput'
+      - type: object
+        required:
+        - id
+        properties:
+          id:
+            type: integer
+            readOnly: true
+          createdAt:
+            type: string
+            format: date-time
+            readOnly: true
+    OrganizationList:
+      type: object
+      required:
+      - data
+      - page
+      - limit
+      - total
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Organization'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+    MemberRole:
+      type: string
+      enum:
+      - officer
+      - tutor
+      - member
     MemberInput:
       type: object
-      required: [userId, memberRole]
+      required:
+      - userId
+      - memberRole
       properties:
         userId:
           type: integer
         memberRole:
-          type: string
-          enum: [officer, tutor, member]
+          $ref: '#/components/schemas/MemberRole'
+    MemberUpdate:
+      type: object
+      required:
+      - memberRole
+      properties:
+        memberRole:
+          $ref: '#/components/schemas/MemberRole'
     OrganizationMember:
       type: object
+      required:
+      - userId
+      - name
+      - memberRole
       properties:
         userId:
           type: integer
         name:
           type: string
         memberRole:
-          type: string
-          enum: [officer, tutor, member]
+          $ref: '#/components/schemas/MemberRole'
         joinedAt:
           type: string
           format: date-time
+    MemberList:
+      type: object
+      required:
+      - data
+      - page
+      - limit
+      - total
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganizationMember'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
     OrganizationSummary:
       type: object
+      required:
+      - organizationId
+      - openRequests
+      - completedSessions
+      - totalVolunteerHours
+      - activeTutors
       properties:
         organizationId:
           type: integer
@@ -1372,14 +1819,22 @@ components:
           type: integer
         averageRating:
           type: number
+          nullable: true
     TutorSubjectInput:
       type: object
-      required: [subject]
+      required:
+      - subject
       properties:
         subject:
           type: string
+          minLength: 2
+          maxLength: 100
     TutorSubject:
       type: object
+      required:
+      - id
+      - tutorId
+      - subject
       properties:
         id:
           type: integer
@@ -1388,16 +1843,44 @@ components:
           type: integer
         subject:
           type: string
+    TutorSubjectList:
+      type: object
+      required:
+      - data
+      - page
+      - limit
+      - total
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TutorSubject'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
     HelpRequestInput:
       type: object
-      required: [subject, topic, preferredSchedule, mode, panel]
+      required:
+      - subject
+      - topic
+      - preferredSchedule
+      - mode
+      - panel
       properties:
         subject:
           type: string
+          minLength: 2
+          maxLength: 100
         topic:
           type: string
+          minLength: 2
+          maxLength: 200
         preferredSchedule:
           type: string
+          maxLength: 200
         mode:
           $ref: '#/components/schemas/Mode'
         panel:
@@ -1405,34 +1888,66 @@ components:
         organizationId:
           type: integer
           nullable: true
-          description: Required when panel is organization
+          description: Required when panel is organization, otherwise null or omitted
     HelpRequest:
       allOf:
-        - $ref: '#/components/schemas/HelpRequestInput'
-        - type: object
-          properties:
-            id:
-              type: integer
-              readOnly: true
-            studentId:
-              type: integer
-            status:
-              $ref: '#/components/schemas/RequestStatus'
-            createdAt:
-              type: string
-              format: date-time
-              readOnly: true
+      - $ref: '#/components/schemas/HelpRequestInput'
+      - type: object
+        required:
+        - id
+        - studentId
+        - status
+        properties:
+          id:
+            type: integer
+            readOnly: true
+          studentId:
+            type: integer
+            readOnly: true
+          studentYearLevel:
+            type: integer
+            nullable: true
+            readOnly: true
+            description: Year level of the student when the request was posted, used by the year level filter
+          status:
+            $ref: '#/components/schemas/RequestStatus'
+          createdAt:
+            type: string
+            format: date-time
+            readOnly: true
+    HelpRequestList:
+      type: object
+      required:
+      - data
+      - page
+      - limit
+      - total
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/HelpRequest'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
     SessionOfferInput:
       type: object
-      required: [requestId, startTime, durationMinutes, mode]
+      required:
+      - requestId
+      - startTime
+      - durationMinutes
+      - mode
       properties:
         requestId:
           type: integer
-          description: The help request this offer answers
+          description: The open help request this offer answers
         startTime:
           type: string
           format: date-time
-          description: When the session starts
+          description: When the session starts. Must be in the future.
         durationMinutes:
           type: integer
           minimum: 15
@@ -1442,14 +1957,16 @@ components:
           $ref: '#/components/schemas/Mode'
         place:
           type: string
-          description: A public campus spot, used when mode is in_person
+          maxLength: 150
+          description: A public campus spot. Required when mode is in_person.
         meetingLink:
           type: string
           format: uri
-          description: Video room link, used when mode is online
+          description: Video room link. Required when mode is online.
     SessionUpdate:
       type: object
       description: Send only the fields that should change
+      minProperties: 1
       properties:
         startTime:
           type: string
@@ -1462,12 +1979,21 @@ components:
           $ref: '#/components/schemas/Mode'
         place:
           type: string
+          maxLength: 150
         meetingLink:
           type: string
           format: uri
     Session:
       type: object
-      required: [id, requestId, tutorId, startTime, durationMinutes, mode, status]
+      required:
+      - id
+      - requestId
+      - tutorId
+      - studentId
+      - startTime
+      - durationMinutes
+      - mode
+      - status
       properties:
         id:
           type: integer
@@ -1477,7 +2003,10 @@ components:
           description: The help request this session belongs to
         tutorId:
           type: integer
-          description: The tutor or instructor who offered the session
+          description: The tutor who offered the session
+        studentId:
+          type: integer
+          description: The student who posted the request
         startTime:
           type: string
           format: date-time
@@ -1501,9 +2030,29 @@ components:
         tutorConfirmed:
           type: boolean
           description: True once the tutor confirms the session happened
+    SessionList:
+      type: object
+      required:
+      - data
+      - page
+      - limit
+      - total
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Session'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
     FeedbackInput:
       type: object
-      required: [sessionId, rating]
+      required:
+      - sessionId
+      - rating
       properties:
         sessionId:
           type: integer
@@ -1520,6 +2069,7 @@ components:
     FeedbackUpdate:
       type: object
       description: Send only the fields that should change
+      minProperties: 1
       properties:
         rating:
           type: integer
@@ -1530,7 +2080,11 @@ components:
           maxLength: 500
     Feedback:
       type: object
-      required: [id, sessionId, raterId, rating]
+      required:
+      - id
+      - sessionId
+      - raterId
+      - rating
       properties:
         id:
           type: integer
@@ -1539,7 +2093,7 @@ components:
           type: integer
         raterId:
           type: integer
-          description: The user who wrote the feedback
+          description: The student who wrote the feedback
         rating:
           type: integer
           minimum: 1
@@ -1551,21 +2105,51 @@ components:
           type: string
           format: date-time
           readOnly: true
+    FeedbackList:
+      type: object
+      required:
+      - data
+      - page
+      - limit
+      - total
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Feedback'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
     VolunteerHours:
       type: object
+      required:
+      - tutorId
+      - totalHours
+      - sessionsCompleted
+      - entries
       properties:
         tutorId:
           type: integer
         totalHours:
           type: number
+          description: Sum of entry hours, rounded to 2 decimals
         sessionsCompleted:
           type: integer
         averageRating:
           type: number
+          nullable: true
         entries:
           type: array
           items:
             type: object
+            required:
+            - sessionId
+            - date
+            - subject
+            - hours
             properties:
               sessionId:
                 type: integer
@@ -1576,3 +2160,4 @@ components:
                 type: string
               hours:
                 type: number
+                description: durationMinutes divided by 60
