@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { api } from "../api.js";
+import { api, loadAll } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { Alert, Empty, PageHeader } from "../components.jsx";
 
 export default function Subjects() {
   const { user } = useAuth();
@@ -9,8 +10,8 @@ export default function Subjects() {
   const [error, setError] = useState("");
 
   function load() {
-    api("GET", "/tutor-subjects?tutorId=" + user.id)
-      .then((data) => setItems(data.data))
+    loadAll("/tutor-subjects?tutorId=" + user.id)
+      .then(setItems)
       .catch((err) => setError(err.message));
   }
 
@@ -40,25 +41,34 @@ export default function Subjects() {
 
   return (
     <div>
-      <h2>My subjects</h2>
+      <PageHeader title="My subjects" subtitle="Students see these on the Offers page." />
       {user.role === "instructor" && user.verificationStatus !== "verified" && (
-        <div className="error">Your instructor account is waiting for admin approval.</div>
+        <Alert error="Your instructor account is waiting for admin approval." />
       )}
-      {error && <div className="error">{error}</div>}
+      <Alert error={error} />
       <form className="card row" onSubmit={add}>
-        <input placeholder="Subject you can teach" value={subject} onChange={(e) => setSubject(e.target.value)} required />
-        <button type="submit">Add</button>
+        <input
+          style={{ flex: 1, minWidth: 220 }}
+          placeholder="Subject you can teach"
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+          required
+        />
+        <button type="submit">Add subject</button>
       </form>
-      {items.map((item) => (
-        <div className="card row" key={item.id}>
-          <span>{item.subject}</span>
-          <span className="spacer" />
-          <button className="danger" onClick={() => remove(item.id)}>
-            Remove
-          </button>
-        </div>
-      ))}
-      {items.length === 0 && <p>You have not added any subjects.</p>}
+      {items.length === 0 && <Empty>You have not added any subjects.</Empty>}
+      <div className="grid">
+        {items.map((item) => (
+          <div className="card" key={item.id}>
+            <div className="card-title">
+              <h3>{item.subject}</h3>
+              <button className="danger small" onClick={() => remove(item.id)}>
+                Remove
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

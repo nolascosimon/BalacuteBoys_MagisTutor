@@ -1,17 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api.js";
+import { api, loadAll } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { Alert, Badge, Empty, PageHeader } from "../components.jsx";
+
+const emptyForm = { name: "", type: "student_org", description: "" };
 
 export default function Organizations() {
   const { user } = useAuth();
   const [items, setItems] = useState([]);
-  const [form, setForm] = useState({ name: "", type: "student_org", description: "" });
+  const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState("");
 
   function load() {
-    api("GET", "/organizations")
-      .then((data) => setItems(data.data))
+    loadAll("/organizations")
+      .then(setItems)
       .catch((err) => setError(err.message));
   }
 
@@ -24,7 +27,7 @@ export default function Organizations() {
     if (!body.description) delete body.description;
     try {
       await api("POST", "/organizations", body);
-      setForm({ name: "", type: "student_org", description: "" });
+      setForm(emptyForm);
       load();
     } catch (err) {
       setError(err.message);
@@ -33,33 +36,48 @@ export default function Organizations() {
 
   return (
     <div>
-      <h2>Organizations</h2>
-      {error && <div className="error">{error}</div>}
+      <PageHeader title="Organizations" subtitle="Student organizations, departments and instructor groups." />
+      <Alert error={error} />
       {user.role === "admin" && (
         <form className="card stack" onSubmit={create}>
           <h3>New organization</h3>
-          <input placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-          <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-            <option value="student_org">Student organization</option>
-            <option value="department">Department</option>
-            <option value="instructor_group">Instructor group</option>
-          </select>
-          <input
-            placeholder="Description"
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-          />
-          <button type="submit">Create</button>
+          <div className="form-grid">
+            <label>
+              Name
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            </label>
+            <label>
+              Type
+              <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                <option value="student_org">Student organization</option>
+                <option value="department">Department</option>
+                <option value="instructor_group">Instructor group</option>
+              </select>
+            </label>
+            <label>
+              Description
+              <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            </label>
+          </div>
+          <div>
+            <button type="submit">Create</button>
+          </div>
         </form>
       )}
-      {items.map((org) => (
-        <div className="card" key={org.id}>
-          <h3>
-            <Link to={"/organizations/" + org.id}>{org.name}</Link> <span className="badge">{org.type}</span>
-          </h3>
-          <div>{org.description}</div>
-        </div>
-      ))}
+      {items.length === 0 && <Empty>No organizations yet.</Empty>}
+      <div className="grid">
+        {items.map((org) => (
+          <div className="card" key={org.id}>
+            <div className="card-title">
+              <h3>
+                <Link to={"/organizations/" + org.id}>{org.name}</Link>
+              </h3>
+              <Badge value={org.type} />
+            </div>
+            <div className="muted">{org.description || "No description added"}</div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

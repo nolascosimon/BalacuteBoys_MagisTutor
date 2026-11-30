@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { Alert, Empty, PageHeader } from "../components.jsx";
 
 export default function Hours() {
   const { user } = useAuth();
@@ -21,9 +22,9 @@ export default function Hours() {
 
   return (
     <div>
-      <h2>My volunteer hours</h2>
-      {error && <div className="error">{error}</div>}
-      <div className="card row">
+      <PageHeader title="My volunteer hours" subtitle="Hours from sessions that were completed." />
+      <Alert error={error} />
+      <div className="filters">
         <label>
           From
           <input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
@@ -36,28 +37,45 @@ export default function Hours() {
       {data && (
         <>
           <div className="card">
-            <div>Total hours: {data.totalHours}</div>
-            <div>Sessions completed: {data.sessionsCompleted}</div>
-            <div>Average rating: {data.averageRating ?? "no ratings yet"}</div>
+            <div className="stats">
+              <div className="stat">
+                <strong>{data.totalHours}</strong>
+                <span>Total hours</span>
+              </div>
+              <div className="stat">
+                <strong>{data.sessionsCompleted}</strong>
+                <span>Sessions completed</span>
+              </div>
+              <div className="stat">
+                <strong>{data.averageRating ?? "-"}</strong>
+                <span>Average rating</span>
+              </div>
+            </div>
           </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Subject</th>
-                <th>Hours</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.entries.map((entry) => (
-                <tr key={entry.sessionId}>
-                  <td>{entry.date}</td>
-                  <td>{entry.subject}</td>
-                  <td>{entry.hours}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {data.entries.length === 0 ? (
+            <Empty>No completed sessions in this range.</Empty>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Subject</th>
+                    <th>Hours</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.entries.map((entry) => (
+                    <tr key={entry.sessionId}>
+                      <td>{entry.date}</td>
+                      <td>{entry.subject}</td>
+                      <td>{entry.hours}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </div>

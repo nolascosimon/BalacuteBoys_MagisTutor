@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { Alert, Avatar, Badge, Empty, PageHeader } from "../components.jsx";
 
 export default function OrganizationDetail() {
   const { id } = useParams();
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const [edit, setEdit] = useState(null);
   const [org, setOrg] = useState(null);
   const [members, setMembers] = useState([]);
   const [summary, setSummary] = useState(null);
@@ -51,93 +54,214 @@ export default function OrganizationDetail() {
     });
   }
 
-  if (!org) return <div className="error">{error || "Loading..."}</div>;
+  function saveOrg(event) {
+    event.preventDefault();
+    run(async () => {
+      const body = { name: edit.name, type: edit.type };
+      if (edit.description) body.description = edit.description;
+      await api("PUT", "/organizations/" + id, body);
+      setEdit(null);
+    });
+  }
+
+  async function removeOrg() {
+    setError("");
+    try {
+      await api("DELETE", "/organizations/" + id);
+      navigate("/organizations");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  if (!org) return <Alert error={error || "Loading..."} />;
 
   return (
     <div>
-      <h2>{org.name}</h2>
-      <p>{org.description}</p>
-      {error && <div className="error">{error}</div>}
+      <PageHeader title={org.name} subtitle={org.description}>
+        <Badge value={org.type} />
+      </PageHeader>
+      <Alert error={error} />
+
+      {manager && !edit && (
+        <div className="row" style={{ marginBottom: 14 }}>
+          <button
+            className="secondary small"
+            onClick={() => setEdit({ name: org.name, type: org.type, description: org.description || "" })}
+          >
+            Edit organization
+          </button>
+          {user.role === "admin" && (
+            <button className="danger small" onClick={removeOrg}>
+              Delete organization
+            </button>
+          )}
+        </div>
+      )}
+
+      {edit && (
+        <form className="card stack" onSubmit={saveOrg}>
+          <h3>Edit organization</h3>
+          <div className="form-grid">
+            <label>
+              Name
+              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} required />
+            </label>
+            <label>
+              Type
+              <select value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })}>
+                <option value="student_org">Student organization</option>
+                <option value="department">Department</option>
+                <option value="instructor_group">Instructor group</option>
+              </select>
+            </label>
+            <label>
+              Description
+              <input value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
+            </label>
+          </div>
+          <div className="row">
+            <button type="submit">Save</button>
+            <button type="button" className="secondary" onClick={() => setEdit(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="card">
+        <h3>What this organization offers</h3>
+        <div className="meta">
+          <span>
+            {org.tutorCount || 0} {org.tutorCount === 1 ? "tutor" : "tutors"}
+          </span>
+        </div>
+        <div className="chips">
+          {(org.subjects || []).length === 0 && <span className="muted">No subjects yet.</span>}
+          {(org.subjects || []).map((subject) => (
+            <span className="chip" key={subject}>
+              {subject}
+            </span>
+          ))}
+        </div>
+      </div>
 
       {summary && (
         <div className="card">
           <h3>Summary</h3>
-          <div>Open requests: {summary.openRequests}</div>
-          <div>Completed sessions: {summary.completedSessions}</div>
-          <div>Total volunteer hours: {summary.totalVolunteerHours}</div>
-          <div>Active tutors: {summary.activeTutors}</div>
-          <div>Average rating: {summary.averageRating ?? "no ratings yet"}</div>
+          <div className="stats">
+            <div className="stat">
+              <strong>{summary.openRequests}</strong>
+              <span>Open requests</span>
+            </div>
+            <div className="stat">
+              <strong>{summary.completedSessions}</strong>
+              <span>Completed sessions</span>
+            </div>
+            <div className="stat">
+              <strong>{summary.totalVolunteerHours}</strong>
+              <span>Volunteer hours</span>
+            </div>
+            <div className="stat">
+              <strong>{summary.activeTutors}</strong>
+              <span>Active tutors</span>
+            </div>
+            <div className="stat">
+              <strong>{summary.averageRating ?? "-"}</strong>
+              <span>Average rating</span>
+            </div>
+          </div>
         </div>
       )}
 
-      <h3>Members</h3>
+      <h3 className="section-title">Members</h3>
       {members.length === 0 && (
-        <p>{manager ? "No members yet." : "Only members and admins can see the member list."}</p>
+        <Empty>{manager ? "No members yet." : "Only members and admins can see the member list."}</Empty>
       )}
       {members.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Role</th>
-              {manager && <th></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((member) => (
-              <tr key={member.userId}>
-                <td>{member.name}</td>
-                <td>
-                  {manager ? (
-                    <select
-                      value={member.memberRole}
-                      onChange={(e) =>
-                        run(() =>
-                          api("PATCH", "/organizations/" + id + "/members/" + member.userId, {
-                            memberRole: e.target.value,
-                          })
-                        )
-                      }
-                    >
-                      <option value="officer">officer</option>
-                      <option value="tutor">tutor</option>
-                      <option value="member">member</option>
-                    </select>
-                  ) : (
-                    member.memberRole
-                  )}
-                </td>
-                {manager && (
-                  <td>
-                    <button
-                      className="danger"
-                      onClick={() => run(() => api("DELETE", "/organizations/" + id + "/members/" + member.userId))}
-                    >
-                      Remove
-                    </button>
-                  </td>
-                )}
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Role</th>
+                {manager && <th></th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {members.map((member) => (
+                <tr key={member.userId}>
+                  <td>
+                    <div className="row">
+                      <Avatar name={member.name} />
+                      {member.name}
+                    </div>
+                  </td>
+                  <td>
+                    {manager ? (
+                      <select
+                        value={member.memberRole}
+                        onChange={(e) =>
+                          run(() =>
+                            api("PATCH", "/organizations/" + id + "/members/" + member.userId, {
+                              memberRole: e.target.value,
+                            })
+                          )
+                        }
+                      >
+                        <option value="officer">officer</option>
+                        <option value="tutor">tutor</option>
+                        <option value="member">member</option>
+                      </select>
+                    ) : (
+                      <Badge value={member.memberRole} />
+                    )}
+                  </td>
+                  {manager && (
+                    <td>
+                      <button
+                        className="danger small"
+                        onClick={() => run(() => api("DELETE", "/organizations/" + id + "/members/" + member.userId))}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {manager && (
-        <form className="card row" onSubmit={add} style={{ marginTop: 12 }}>
-          <input
-            type="number"
-            placeholder="User ID (from the Admin page)"
-            value={newMember.userId}
-            onChange={(e) => setNewMember({ ...newMember, userId: e.target.value })}
-            required
-          />
-          <select value={newMember.memberRole} onChange={(e) => setNewMember({ ...newMember, memberRole: e.target.value })}>
-            <option value="member">member</option>
-            <option value="tutor">tutor</option>
-            <option value="officer">officer</option>
-          </select>
-          <button type="submit">Add member</button>
+        <form className="card stack" onSubmit={add} style={{ marginTop: 16 }}>
+          <h3>Add a member</h3>
+          <div className="form-grid">
+            <label>
+              User ID (from the Admin page)
+              <input
+                type="number"
+                value={newMember.userId}
+                onChange={(e) => setNewMember({ ...newMember, userId: e.target.value })}
+                required
+              />
+            </label>
+            <label>
+              Role
+              <select
+                value={newMember.memberRole}
+                onChange={(e) => setNewMember({ ...newMember, memberRole: e.target.value })}
+              >
+                <option value="member">member</option>
+                <option value="tutor">tutor</option>
+                <option value="officer">officer</option>
+              </select>
+            </label>
+          </div>
+          <div>
+            <button type="submit">Add member</button>
+          </div>
         </form>
       )}
     </div>

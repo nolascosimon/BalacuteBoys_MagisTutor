@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, formatTime, toIsoWithOffset } from "../api.js";
+import { api, formatTime, newMeetingLink, toIsoWithOffset } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { emailConfirmation } from "../email.js";
+import { Alert, Badge, Empty, PageHeader, Where } from "../components.jsx";
 
 const emptyOffer = { startTime: "", durationMinutes: 60, mode: "in_person", place: "", meetingLink: "" };
 
@@ -47,7 +49,8 @@ export default function RequestDetail() {
     if (offer.mode === "in_person") body.place = offer.place;
     else body.meetingLink = offer.meetingLink;
     run(async () => {
-      await api("POST", "/sessions", body);
+      const created = await api("POST", "/sessions", body);
+      emailConfirmation(user, "Session offer sent", item.subject, created);
       setOffer(emptyOffer);
     });
   }
@@ -79,7 +82,7 @@ export default function RequestDetail() {
     }
   }
 
-  if (!item) return <div className="error">{error || "Loading..."}</div>;
+  if (!item) return <Alert error={error || "Loading..."} />;
 
   const mine = item.studentId === user.id;
   const helper = user.role === "tutor" || user.role === "instructor";
@@ -87,51 +90,62 @@ export default function RequestDetail() {
 
   return (
     <div>
-      <h2>
-        {item.subject} <span className="badge">{item.status}</span>
-      </h2>
-      {error && <div className="error">{error}</div>}
+      <PageHeader title={item.subject} subtitle={item.topic}>
+        <Badge value={item.status} />
+      </PageHeader>
+      <Alert error={error} />
 
       {edit ? (
         <form className="card stack" onSubmit={saveEdit}>
-          <label>
-            Subject
-            <input value={edit.subject} onChange={(e) => setEdit({ ...edit, subject: e.target.value })} required />
-          </label>
-          <label>
-            Topic
-            <input value={edit.topic} onChange={(e) => setEdit({ ...edit, topic: e.target.value })} required />
-          </label>
-          <label>
-            Preferred schedule (now: {edit.preferredSchedule})
-            <input
-              type="datetime-local"
-              value={edit.newSchedule || ""}
-              onChange={(e) => setEdit({ ...edit, newSchedule: e.target.value })}
-            />
-          </label>
-          <select value={edit.mode} onChange={(e) => setEdit({ ...edit, mode: e.target.value })}>
-            <option value="in_person">In person</option>
-            <option value="online">Online</option>
-          </select>
+          <h3>Edit request</h3>
+          <div className="form-grid">
+            <label>
+              Subject
+              <input value={edit.subject} onChange={(e) => setEdit({ ...edit, subject: e.target.value })} required />
+            </label>
+            <label>
+              Topic
+              <input value={edit.topic} onChange={(e) => setEdit({ ...edit, topic: e.target.value })} required />
+            </label>
+            <label>
+              Preferred schedule (now: {edit.preferredSchedule})
+              <input
+                type="datetime-local"
+                value={edit.newSchedule || ""}
+                onChange={(e) => setEdit({ ...edit, newSchedule: e.target.value })}
+              />
+            </label>
+            <label>
+              Mode
+              <select value={edit.mode} onChange={(e) => setEdit({ ...edit, mode: e.target.value })}>
+                <option value="in_person">In person</option>
+                <option value="online">Online</option>
+              </select>
+            </label>
+          </div>
           <div className="row">
             <button type="submit">Save</button>
-            <button type="button" className="plain" onClick={() => setEdit(null)}>
+            <button type="button" className="secondary" onClick={() => setEdit(null)}>
               Cancel
             </button>
           </div>
         </form>
       ) : (
         <div className="card">
-          <div>Topic: {item.topic}</div>
-          <div>Mode: {item.mode === "online" ? "Online" : "In person"}</div>
-          <div>Panel: {item.panel}</div>
-          <div>Preferred schedule: {item.preferredSchedule}</div>
-          <div>Posted {formatTime(item.createdAt)}</div>
+          <div className="meta">
+            <span>{item.mode === "online" ? "Online" : "In person"}</span>
+            <span>{item.panel} panel</span>
+            <span>{item.preferredSchedule}</span>
+            <span>Posted {formatTime(item.createdAt)}</span>
+          </div>
           {(mine || user.role === "admin") && (
             <div className="row" style={{ marginTop: 12 }}>
-              {mine && item.status === "open" && <button onClick={() => setEdit(item)}>Edit</button>}
-              <button className="danger" onClick={remove}>
+              {mine && item.status === "open" && (
+                <button className="secondary small" onClick={() => setEdit(item)}>
+                  Edit
+                </button>
+              )}
+              <button className="danger small" onClick={remove}>
                 Delete
               </button>
             </div>
@@ -139,17 +153,28 @@ export default function RequestDetail() {
         </div>
       )}
 
-      <h3>Offers and sessions</h3>
-      {offers.length === 0 && <p>No offers yet.</p>}
+      <h3 className="section-title">Offers and sessions</h3>
+      {offers.length === 0 && <Empty>No offers yet.</Empty>}
       {offers.map((session) => (
         <div className="card" key={session.id}>
-          <div>
-            {formatTime(session.startTime)} for {session.durationMinutes} minutes{" "}
-            <span className="badge">{session.status}</span>
+          <div className="card-title">
+            <h3>{formatTime(session.startTime)}</h3>
+            <Badge value={session.status} />
           </div>
-          <div>{session.mode === "online" ? session.meetingLink : session.place}</div>
+          <div className="meta">
+            <span>{session.durationMinutes} minutes</span>
+            <Where session={session} />
+          </div>
           {mine && session.status === "offered" && (
-            <button onClick={() => run(() => api("PATCH", "/sessions/" + session.id + "/accept"))}>
+            <button
+              className="small"
+              onClick={() =>
+                run(async () => {
+                  const done = await api("PATCH", "/sessions/" + session.id + "/accept");
+                  emailConfirmation(user, "Offer accepted", item.subject, done);
+                })
+              }
+            >
               Accept this offer
             </button>
           )}
@@ -159,47 +184,63 @@ export default function RequestDetail() {
       {canOffer && (
         <form className="card stack" onSubmit={sendOffer}>
           <h3>Offer a session</h3>
-          <label>
-            Start time
-            <input
-              type="datetime-local"
-              value={offer.startTime}
-              onChange={(e) => setOffer({ ...offer, startTime: e.target.value })}
-              required
-            />
-          </label>
-          <label>
-            Duration in minutes
-            <input
-              type="number"
-              min="15"
-              max="240"
-              value={offer.durationMinutes}
-              onChange={(e) => setOffer({ ...offer, durationMinutes: e.target.value })}
-              required
-            />
-          </label>
-          <select value={offer.mode} onChange={(e) => setOffer({ ...offer, mode: e.target.value })}>
-            <option value="in_person">In person</option>
-            <option value="online">Online</option>
-          </select>
-          {offer.mode === "in_person" ? (
+          <div className="form-grid">
             <label>
-              Place
-              <input value={offer.place} onChange={(e) => setOffer({ ...offer, place: e.target.value })} required />
-            </label>
-          ) : (
-            <label>
-              Meeting link (Jitsi Meet)
+              Start time
               <input
-                value={offer.meetingLink}
-                onChange={(e) => setOffer({ ...offer, meetingLink: e.target.value })}
-                placeholder="https://meet.jit.si/..."
+                type="datetime-local"
+                value={offer.startTime}
+                onChange={(e) => setOffer({ ...offer, startTime: e.target.value })}
                 required
               />
             </label>
-          )}
-          <button type="submit">Send offer</button>
+            <label>
+              Duration in minutes
+              <input
+                type="number"
+                min="15"
+                max="240"
+                value={offer.durationMinutes}
+                onChange={(e) => setOffer({ ...offer, durationMinutes: e.target.value })}
+                required
+              />
+            </label>
+            <label>
+              Mode
+              <select
+                value={offer.mode}
+                onChange={(e) =>
+                  setOffer({
+                    ...offer,
+                    mode: e.target.value,
+                    meetingLink: e.target.value === "online" && !offer.meetingLink ? newMeetingLink() : offer.meetingLink,
+                  })
+                }
+              >
+                <option value="in_person">In person</option>
+                <option value="online">Online</option>
+              </select>
+            </label>
+            {offer.mode === "in_person" ? (
+              <label>
+                Place
+                <input value={offer.place} onChange={(e) => setOffer({ ...offer, place: e.target.value })} required />
+              </label>
+            ) : (
+              <label>
+                Jitsi Meet link (created for you)
+                <input
+                  value={offer.meetingLink}
+                  onChange={(e) => setOffer({ ...offer, meetingLink: e.target.value })}
+                  placeholder="https://meet.jit.si/..."
+                  required
+                />
+              </label>
+            )}
+          </div>
+          <div>
+            <button type="submit">Send offer</button>
+          </div>
         </form>
       )}
     </div>

@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from ..helpers import Fields, conflict, get_body, make_token, unauthorized
+from ..helpers import Fields, bad_request, conflict, get_body, make_token, unauthorized
 from ..models import User, db
 
 bp = Blueprint("auth", __name__)
@@ -16,7 +16,13 @@ def register():
     role = f.choice("role", ["student", "tutor", "instructor"], required=False) or "student"
     course = f.text("course", 1, 100, required=False)
     year_level = f.integer("yearLevel", 1, 5, required=False)
+    specialties = f.text("specialties", 1, 300, required=False)
     f.done()
+
+    if role in ("tutor", "instructor") and not specialties:
+        raise bad_request("Validation failed", [
+            {"field": "specialties", "issue": "tutors and instructors must list their specialties and skills"}
+        ])
 
     email = email.lower()
     if User.query.filter_by(email=email).first():
@@ -27,9 +33,10 @@ def register():
         email=email,
         password_hash=generate_password_hash(password),
         role=role,
-        verification_status="pending" if role == "instructor" else "verified",
+        verification_status="verified" if role == "student" else "pending",
         course=course,
         year_level=year_level,
+        specialties=specialties if role in ("tutor", "instructor") else None,
     )
     db.session.add(user)
     db.session.commit()

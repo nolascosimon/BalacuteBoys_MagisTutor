@@ -2,7 +2,7 @@ from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func
 
 from ..helpers import Fields, arg_int, conflict, forbidden, get_body, login_required, not_found, paginate
-from ..models import TutorSubject, db
+from ..models import TutorSubject, User, db
 from ..permissions import can_help
 
 bp = Blueprint("subjects", __name__)
@@ -11,10 +11,13 @@ bp = Blueprint("subjects", __name__)
 @bp.get("/tutor-subjects")
 @login_required
 def list_subjects():
-    query = TutorSubject.query
+    query = TutorSubject.query.join(User, TutorSubject.tutor_id == User.id).filter(
+        User.deleted.is_(False),
+        User.verification_status == "verified",
+    )
     tutor_id = arg_int("tutorId")
     if tutor_id is not None:
-        query = query.filter_by(tutor_id=tutor_id)
+        query = query.filter(TutorSubject.tutor_id == tutor_id)
     subject = request.args.get("subject")
     if subject:
         query = query.filter(TutorSubject.subject.ilike(f"%{subject}%"))

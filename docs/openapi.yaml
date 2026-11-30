@@ -5,7 +5,7 @@ info:
   description: |
     REST API for MagisTutor, a free volunteer tutoring platform for XU students. A student posts a help request, tutors offer session times, and the student accepts one offer. After the session both sides confirm it and the student rates the tutor. Confirmed sessions are added to the tutor's volunteer hours.
 
-    The account roles are student, tutor, instructor, and admin. Instructors need an admin's approval (verificationStatus) before they can offer sessions. Officers are not an account role. A user is an officer of one organization through memberRole.
+    The account roles are student, tutor, instructor, and admin. Students are verified automatically. Tutor and instructor accounts start as pending and need an admin's approval (verificationStatus) before they can use the platform. Tutors and instructors also list their specialties. Officers are not an account role. A user is an officer of one organization through memberRole.
 
     Every help request belongs to a panel: peer (answered by tutors), instructor (answered by verified instructors), or organization (answered by the tutors and officers of one organization).
 
@@ -53,7 +53,7 @@ paths:
       summary: Register a new account
       description: |
         Creates an account with an XU email (@my.xu.edu.ph). The role can be student, tutor, or instructor, and it defaults to student. Admin accounts cannot be registered here.
-        Students and tutors are verified right away. An instructor account starts as pending and cannot offer sessions until an admin approves it.
+        Students are verified right away. Tutor and instructor accounts start as pending, and a pending or rejected account can only read and update its own profile (403 elsewhere) until an admin approves it. Tutors and instructors must send specialties (400 otherwise).
         Returns 409 if the email is already registered.
       security: []
       requestBody:
@@ -127,7 +127,7 @@ paths:
       summary: List users
       description: |
         Admin only. Can filter by role or verificationStatus and search by name or email.
-        Use verificationStatus=pending to see the instructors waiting for approval.
+        Use verificationStatus=pending to see the accounts waiting for approval.
       parameters:
       - name: role
         in: query
@@ -202,8 +202,8 @@ paths:
       summary: Update a user
       description: |
         The user or an admin can update the account. Send only the fields that should change. The email cannot be changed.
-        An admin approves or rejects an instructor by setting verificationStatus to verified or rejected. Nobody else can set it (403), and it only applies to instructors (400 otherwise).
-        Users can switch their own role between student and tutor. Only an admin can set instructor or admin, or change another user's role.
+        An admin approves or rejects an account by setting verificationStatus to verified, rejected, or pending. Nobody else can set it (403), and admin accounts are always verified (400).
+        Users can switch their own role between student and tutor, which makes the account pending when it becomes a tutor, and switching to tutor needs specialties. Only an admin can set instructor or admin, or change another user's role.
         Switching away from tutor returns 409 while the user has offered or accepted sessions. Switching away from student returns 409 while the user has open or matched requests.
         When an instructor is rejected, their offered sessions are cancelled and their accepted sessions stay.
       requestBody:
@@ -1527,7 +1527,7 @@ components:
       - admin
     VerificationStatus:
       type: string
-      description: Students and tutors are always verified. Instructors start as pending until an admin decides.
+      description: Students are verified automatically. Tutors and instructors start as pending until an admin decides.
       enum:
       - pending
       - verified
@@ -1598,6 +1598,10 @@ components:
           type: integer
           minimum: 1
           maximum: 5
+        specialties:
+          type: string
+          maxLength: 300
+          description: Required for tutors and instructors
     LoginInput:
       type: object
       required:
@@ -1652,6 +1656,8 @@ components:
           type: integer
           minimum: 1
           maximum: 5
+        specialties:
+          type: string
         createdAt:
           type: string
           format: date-time
@@ -1672,6 +1678,9 @@ components:
           type: integer
           minimum: 1
           maximum: 5
+        specialties:
+          type: string
+          maxLength: 300
         role:
           $ref: '#/components/schemas/Role'
         verificationStatus:
@@ -1718,6 +1727,14 @@ components:
         properties:
           id:
             type: integer
+            readOnly: true
+          tutorCount:
+            type: integer
+            readOnly: true
+          subjects:
+            type: array
+            items:
+              type: string
             readOnly: true
           createdAt:
             type: string
@@ -1843,6 +1860,24 @@ components:
           type: integer
         subject:
           type: string
+        tutorName:
+          type: string
+          readOnly: true
+        tutorRole:
+          type: string
+          enum:
+          - tutor
+          - instructor
+          readOnly: true
+        tutorCourse:
+          type: string
+          readOnly: true
+        tutorYearLevel:
+          type: integer
+          readOnly: true
+        tutorSpecialties:
+          type: string
+          readOnly: true
     TutorSubjectList:
       type: object
       required:

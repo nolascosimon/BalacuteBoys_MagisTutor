@@ -17,9 +17,10 @@ class User(db.Model):
     email = db.Column(db.String(255), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="student")
-    verification_status = db.Column(db.String(20), nullable=False, default="verified")
+    verification_status = db.Column(db.String(20), nullable=False, default="pending")
     course = db.Column(db.String(100))
     year_level = db.Column(db.Integer)
+    specialties = db.Column(db.String(300))
     deleted = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=now)
 
@@ -32,6 +33,7 @@ class User(db.Model):
             "verificationStatus": self.verification_status,
             "course": self.course,
             "yearLevel": self.year_level,
+            "specialties": self.specialties,
             "createdAt": show(self.created_at),
         })
 
@@ -43,8 +45,19 @@ class TutorSubject(db.Model):
     tutor_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     subject = db.Column(db.String(100), nullable=False)
 
+    tutor = db.relationship("User")
+
     def to_dict(self):
-        return {"id": self.id, "tutorId": self.tutor_id, "subject": self.subject}
+        return clean({
+            "id": self.id,
+            "tutorId": self.tutor_id,
+            "subject": self.subject,
+            "tutorName": self.tutor.name,
+            "tutorRole": self.tutor.role,
+            "tutorCourse": self.tutor.course,
+            "tutorYearLevel": self.tutor.year_level,
+            "tutorSpecialties": self.tutor.specialties,
+        })
 
 
 class Organization(db.Model):
@@ -56,12 +69,26 @@ class Organization(db.Model):
     description = db.Column(db.String(500))
     created_at = db.Column(db.DateTime, nullable=False, default=now)
 
+    def offered_subjects(self):
+        rows = (
+            db.session.query(TutorSubject.subject, TutorSubject.tutor_id)
+            .join(Member, Member.user_id == TutorSubject.tutor_id)
+            .filter(Member.organization_id == self.id, Member.member_role.in_(["tutor", "officer"]))
+            .all()
+        )
+        subjects = sorted({row.subject for row in rows})
+        tutors = len({row.tutor_id for row in rows})
+        return subjects, tutors
+
     def to_dict(self):
+        subjects, tutors = self.offered_subjects()
         return clean({
             "id": self.id,
             "name": self.name,
             "type": self.type,
             "description": self.description,
+            "tutorCount": tutors,
+            "subjects": subjects,
             "createdAt": show(self.created_at),
         })
 

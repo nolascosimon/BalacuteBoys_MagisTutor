@@ -73,10 +73,11 @@ def update_user(user_id):
     if not data:
         raise bad_request("Send at least one field to change")
     f = Fields(data)
-    f.only(["name", "course", "yearLevel", "role", "verificationStatus"])
+    f.only(["name", "course", "yearLevel", "specialties", "role", "verificationStatus"])
     name = f.text("name", 2, 100, required=False)
     course = f.text("course", 1, 100, required=False)
     year_level = f.integer("yearLevel", 1, 5, required=False)
+    specialties = f.text("specialties", 1, 300, required=False)
     role = f.choice("role", ROLES, required=False)
     status = f.choice("verificationStatus", VERIFICATION, required=False)
     f.done()
@@ -84,8 +85,8 @@ def update_user(user_id):
     if status is not None:
         if actor.role != "admin":
             raise forbidden("Only an admin can change the verification status")
-        if (role or user.role) != "instructor":
-            raise bad_request("Only instructor accounts have a verification status")
+        if (role or user.role) == "admin":
+            raise bad_request("Admin accounts are always verified")
 
     role_changes = role is not None and role != user.role
     if role_changes:
@@ -101,15 +102,23 @@ def update_user(user_id):
             if open_requests:
                 raise conflict("This user still has open or matched requests")
 
+    if role_changes and role in ("tutor", "instructor") and not (specialties or user.specialties):
+        raise bad_request("Validation failed", [
+            {"field": "specialties", "issue": "tutors and instructors must list their specialties and skills"}
+        ])
+
     if name is not None:
         user.name = name
     if course is not None:
         user.course = course
     if year_level is not None:
         user.year_level = year_level
+    if specialties is not None:
+        user.specialties = specialties
     if role_changes:
         user.role = role
-        user.verification_status = "verified"
+        if actor.role != "admin":
+            user.verification_status = "verified" if role == "student" else "pending"
     if status is not None:
         user.verification_status = status
         if status == "rejected":

@@ -2,6 +2,7 @@ import os
 
 from flask import Flask, jsonify
 from flask_cors import CORS
+from sqlalchemy import inspect, text
 from werkzeug.exceptions import HTTPException
 
 from .helpers import ApiError
@@ -44,5 +45,9 @@ def create_app(config=None):
 
     with app.app_context():
         db.create_all()
+        columns = [column["name"] for column in inspect(db.engine).get_columns("users")]
+        if "specialties" not in columns:
+            db.session.execute(text("ALTER TABLE users ADD COLUMN specialties VARCHAR(300)"))
+            db.session.commit()
 
     return app

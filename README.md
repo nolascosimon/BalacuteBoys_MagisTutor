@@ -1,6 +1,6 @@
 # MagisTutor
 
-A web app for Xavier University students to find peer tutors, instructors and organization tutors.
+A web app for Xavier University students to find peer tutors, instructors and organization tutors, built for ITCC 14.
 
 ## Members (Balacute Boys)
 
@@ -47,3 +47,9 @@ npm run dev
 ```
 
 Open http://localhost:5173.
+
+## Email and video calls
+
+Online sessions use Jitsi Meet. A meeting link is created for the tutor when the mode is set to online.
+
+Confirmation emails use EmailJS. Copy `frontend/.env.example` to `frontend/.env` and fill in the service ID, template ID and public key from your EmailJS account. The EmailJS template needs these variables: `to_name`, `to_email`, `title` and `message`. Without the keys the app still works and no emails are sent.

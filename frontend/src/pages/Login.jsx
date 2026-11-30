@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth.jsx";
+import { Alert, BrandMark } from "../components.jsx";
 
 export default function Login() {
   const { login } = useAuth();
@@ -19,23 +20,35 @@ export default function Login() {
   }
 
   return (
-    <div className="card auth">
-      <h2>MagisTutor</h2>
-      <form className="stack" onSubmit={submit}>
-        <label>
-          XU email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        </label>
-        <label>
-          Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        </label>
-        {error && <div className="error">{error}</div>}
-        <button type="submit">Log in</button>
-      </form>
-      <p>
-        No account yet? <Link to="/register">Register</Link>
-      </p>
+    <div className="auth-layout">
+      <div className="auth-side">
+        <BrandMark />
+        <h1>
+          Learn together, the <span>Magis</span> way.
+        </h1>
+        <p>Find peer tutors, instructors and organizations at Xavier University who can help you with your subjects.</p>
+      </div>
+      <div className="auth-main">
+        <div className="auth-card">
+          <h2>Welcome back</h2>
+          <p className="muted">Log in with your XU email.</p>
+          <form className="stack" onSubmit={submit}>
+            <label>
+              XU email
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </label>
+            <label>
+              Password
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            </label>
+            <Alert error={error} />
+            <button type="submit">Log in</button>
+          </form>
+          <p className="switch">
+            No account yet? <Link to="/register">Create one</Link>
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

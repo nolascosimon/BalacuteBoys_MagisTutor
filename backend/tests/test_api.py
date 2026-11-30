@@ -19,6 +19,7 @@ def app(tmp_path):
             email="admin@xu.edu.ph",
             password_hash=generate_password_hash(PASSWORD),
             role="admin",
+            verification_status="verified",
         )
         db.session.add(admin)
         db.session.commit()
@@ -30,11 +31,18 @@ def client(app):
     return app.test_client()
 
 
-def signup(client, name, email, role="student", year=3):
+def signup(client, name, email, role="student", year=3, approve=True):
     body = {"name": name, "email": email, "password": PASSWORD, "role": role, "yearLevel": year}
+    if role in ("tutor", "instructor"):
+        body["specialties"] = "Algorithms, discrete math"
     reply = client.post("/api/v1/auth/register", json=body)
     assert reply.status_code == 201
-    return reply.get_json()["id"]
+    user_id = reply.get_json()["id"]
+    if approve and role != "student":
+        admin = login(client, "admin@xu.edu.ph")
+        done = client.patch(f"/api/v1/users/{user_id}", json={"verificationStatus": "verified"}, headers=admin)
+        assert done.status_code == 200
+    return user_id
 
 
 def login(client, email):
@@ -120,7 +128,7 @@ def test_routes_need_a_token(client):
 
 def test_instructor_approval(client, people):
     ids, heads = people
-    instructor_id = signup(client, "Euan Mercado", "20100031633@xu.edu.ph", "instructor", 1)
+    instructor_id = signup(client, "Euan Mercado", "20100031633@xu.edu.ph", "instructor", 1, approve=False)
     teacher = login(client, "20100031633@xu.edu.ph")
     user = client.get(f"/api/v1/users/{instructor_id}", headers=teacher).get_json()
     assert user["verificationStatus"] == "pending"
@@ -317,6 +325,12 @@ def test_organization_requests(client, people):
     created = client.post("/api/v1/requests", json=body, headers=heads["student"])
     assert created.status_code == 201
     assert client.get("/api/v1/requests", headers=heads["tutor"]).get_json()["total"] == 1
+    org = client.get(f"/api/v1/organizations/{org_id}", headers=heads["student"]).get_json()
+    assert org["tutorCount"] == 1
+    assert org["subjects"] == ["Automata Theory"]
+    listed = client.get("/api/v1/tutor-subjects", headers=heads["student"]).get_json()["data"][0]
+    assert listed["tutorName"] == "Zacki Balacuit"
+    assert listed["tutorRole"] == "tutor"
     assert client.get("/api/v1/requests?panel=peer", headers=heads["tutor"]).get_json()["total"] == 0
     without = {k: v for k, v in body.items() if k != "organizationId"}
     assert client.post("/api/v1/requests", json=without, headers=heads["student"]).status_code == 400
@@ -336,3 +350,132 @@ def test_admin_deletes_a_user(client, people):
     assert client.get(f"/api/v1/users/{ids['tutor']}", headers=heads["admin"]).status_code == 404
     login_again = client.post("/api/v1/auth/login", json={"email": "20200031622@my.xu.edu.ph", "password": PASSWORD})
     assert login_again.status_code == 401
+
+
+def finish_session(client, heads, request_id, session_id):
+    client.patch(f"/api/v1/sessions/{session_id}/accept", headers=heads["student"])
+    with client.application.app_context():
+        session = db.session.get(TutorSession, session_id)
+        session.start_time = now() - timedelta(hours=2)
+        db.session.commit()
+    client.patch(f"/api/v1/sessions/{session_id}/confirm", headers=heads["tutor"])
+    client.patch(f"/api/v1/sessions/{session_id}/confirm", headers=heads["student"])
+
+
+def test_own_profile_changes(client, people):
+    ids, heads = people
+    url = f"/api/v1/users/{ids['student']}"
+    changed = client.patch(url, json={"name": "Joaquin B. Bonita", "course": "BS Computer Science", "yearLevel": 2}, headers=heads["student"])
+    body = changed.get_json()
+    assert body["name"] == "Joaquin B. Bonita"
+    assert body["yearLevel"] == 2
+    assert client.patch(url, json={"role": "admin"}, headers=heads["student"]).status_code == 403
+    assert client.patch(url, json={"verificationStatus": "verified"}, headers=heads["student"]).status_code == 403
+    assert client.patch(url, json={"email": "x@xu.edu.ph"}, headers=heads["student"]).status_code == 400
+    assert client.patch(url, json={}, headers=heads["student"]).status_code == 400
+    assert client.patch(url, json={"role": "tutor"}, headers=heads["student"]).status_code == 400
+    switched = client.patch(url, json={"role": "tutor", "specialties": "Web development"}, headers=heads["student"])
+    assert switched.get_json()["role"] == "tutor"
+    assert switched.get_json()["verificationStatus"] == "pending"
+    assert client.get("/api/v1/requests", headers=heads["student"]).status_code == 403
+    assert client.patch(f"/api/v1/users/{ids['other']}", json={"name": "Someone Else"}, headers=heads["student"]).status_code == 403
+
+
+def test_organization_edit_and_delete(client, people):
+    ids, heads = people
+    org_id = client.post(
+        "/api/v1/organizations", json={"name": "XCites", "type": "student_org"}, headers=heads["admin"]
+    ).get_json()["id"]
+    client.post(f"/api/v1/organizations/{org_id}/members", json={"userId": ids["tutor"], "memberRole": "officer"}, headers=heads["admin"])
+    url = f"/api/v1/organizations/{org_id}"
+    body = {"name": "XCites Tutors", "type": "student_org", "description": "Peer tutoring"}
+    assert client.put(url, json=body, headers=heads["student"]).status_code == 403
+    edited = client.put(url, json=body, headers=heads["tutor"])
+    assert edited.get_json()["name"] == "XCites Tutors"
+    assert client.delete(url, headers=heads["tutor"]).status_code == 403
+    assert client.delete(url, headers=heads["admin"]).status_code == 204
+    assert client.get(url, headers=heads["admin"]).status_code == 404
+
+
+def test_subject_rules(client, people):
+    ids, heads = people
+    assert client.post("/api/v1/tutor-subjects", json={"subject": "automata theory"}, headers=heads["tutor"]).status_code == 409
+    assert client.post("/api/v1/tutor-subjects", json={"subject": "Databases"}, headers=heads["student"]).status_code == 403
+    listed = client.get(f"/api/v1/tutor-subjects?tutorId={ids['tutor']}", headers=heads["student"]).get_json()
+    subject_id = listed["data"][0]["id"]
+    assert client.delete(f"/api/v1/tutor-subjects/{subject_id}", headers=heads["other"]).status_code == 403
+    assert client.delete(f"/api/v1/tutor-subjects/{subject_id}", headers=heads["tutor"]).status_code == 204
+    assert client.get("/api/v1/tutor-subjects", headers=heads["student"]).get_json()["total"] == 0
+
+
+def test_feedback_lifecycle(client, people):
+    ids, heads = people
+    request_id = post_request(client, heads)
+    session_id = offer(client, heads, request_id)
+    assert client.post("/api/v1/feedback", json={"sessionId": session_id, "rating": 5}, headers=heads["student"]).status_code == 409
+    finish_session(client, heads, request_id, session_id)
+    assert client.post("/api/v1/feedback", json={"sessionId": session_id, "rating": 6}, headers=heads["student"]).status_code == 400
+    assert client.post("/api/v1/feedback", json={"sessionId": session_id, "rating": 5}, headers=heads["tutor"]).status_code == 403
+    feedback_id = client.post("/api/v1/feedback", json={"sessionId": session_id, "rating": 5, "comment": "Clear"}, headers=heads["student"]).get_json()["id"]
+    by_session = client.get(f"/api/v1/feedback?sessionId={session_id}", headers=heads["tutor"]).get_json()
+    assert by_session["total"] == 1
+    by_tutor = client.get(f"/api/v1/feedback?tutorId={ids['tutor']}", headers=heads["other"]).get_json()
+    assert by_tutor["data"][0]["comment"] == "Clear"
+    assert client.delete(f"/api/v1/feedback/{feedback_id}", headers=heads["other"]).status_code == 403
+    assert client.delete(f"/api/v1/feedback/{feedback_id}", headers=heads["student"]).status_code == 204
+    assert client.get(f"/api/v1/feedback/{feedback_id}", headers=heads["student"]).status_code == 404
+
+
+def test_listing_filters_and_paging(client, people):
+    ids, heads = people
+    for _ in range(3):
+        post_request(client, heads)
+    page = client.get("/api/v1/requests?limit=2&page=2", headers=heads["student"]).get_json()
+    assert page["total"] == 3
+    assert len(page["data"]) == 1
+    assert client.get("/api/v1/requests?limit=500", headers=heads["student"]).status_code == 400
+    assert client.get("/api/v1/requests?status=nope", headers=heads["student"]).status_code == 400
+    assert client.get("/api/v1/requests?subject=automata", headers=heads["tutor"]).get_json()["total"] == 3
+    assert client.get("/api/v1/users?search=zacki", headers=heads["admin"]).get_json()["total"] == 1
+
+
+def test_new_accounts_start_pending(client, people):
+    ids, heads = people
+    student = {"name": "New Student", "email": "20240031698@my.xu.edu.ph", "password": PASSWORD}
+    assert client.post("/api/v1/auth/register", json=student).get_json()["verificationStatus"] == "verified"
+    body = {"name": "New Tutor", "email": "20240031699@my.xu.edu.ph", "password": PASSWORD, "role": "tutor", "specialties": "Physics"}
+    created = client.post("/api/v1/auth/register", json=body).get_json()
+    assert created["verificationStatus"] == "pending"
+    mine = login(client, "20240031699@my.xu.edu.ph")
+    own = f"/api/v1/users/{created['id']}"
+    assert client.get(own, headers=mine).status_code == 200
+    assert client.patch(own, json={"name": "New Tutor Name"}, headers=mine).status_code == 200
+    assert client.get("/api/v1/requests", headers=mine).status_code == 403
+    assert client.get("/api/v1/organizations", headers=mine).status_code == 403
+    assert client.get(f"/api/v1/users/{ids['student']}", headers=mine).status_code == 403
+    assert client.get(f"/api/v1/users/{ids['other']}", headers=heads["other"]).status_code == 200
+
+    client.patch(own, json={"verificationStatus": "rejected"}, headers=heads["admin"])
+    rejected = client.get("/api/v1/requests", headers=mine)
+    assert rejected.status_code == 403
+    assert "not approved" in rejected.get_json()["message"]
+
+    client.patch(own, json={"verificationStatus": "verified"}, headers=heads["admin"])
+    assert client.get("/api/v1/requests", headers=mine).status_code == 200
+
+
+def test_specialties(client, people):
+    ids, heads = people
+    body = {"name": "Mark Reyes", "email": "20200031677@my.xu.edu.ph", "password": PASSWORD, "role": "tutor"}
+    assert client.post("/api/v1/auth/register", json=body).status_code == 400
+    created = client.post("/api/v1/auth/register", json={**body, "specialties": "Python, databases"}).get_json()
+    assert created["specialties"] == "Python, databases"
+    client.patch(f"/api/v1/users/{created['id']}", json={"verificationStatus": "verified"}, headers=heads["admin"])
+    mine = login(client, "20200031677@my.xu.edu.ph")
+    client.post("/api/v1/tutor-subjects", json={"subject": "Databases"}, headers=mine)
+    listed = client.get("/api/v1/tutor-subjects", headers=heads["student"]).get_json()["data"]
+    row = [item for item in listed if item["tutorId"] == created["id"]][0]
+    assert row["tutorSpecialties"] == "Python, databases"
+    client.patch(f"/api/v1/users/{created['id']}", json={"verificationStatus": "pending"}, headers=heads["admin"])
+    listed = client.get("/api/v1/tutor-subjects", headers=heads["student"]).get_json()["data"]
+    assert all(item["tutorId"] != created["id"] for item in listed)

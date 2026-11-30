@@ -10,6 +10,10 @@ from .timeutil import to_db
 
 ROLES = ["student", "tutor", "instructor", "admin"]
 VERIFICATION = ["pending", "verified", "rejected"]
+WAITING_MESSAGES = {
+    "pending": "Your account is waiting for admin approval",
+    "rejected": "Your account was not approved by an admin",
+}
 MODES = ["online", "in_person"]
 PANELS = ["peer", "instructor", "organization"]
 ORG_TYPES = ["student_org", "department", "instructor_group"]
@@ -190,6 +194,10 @@ def login_required(view):
         user = db.session.get(User, int(payload["sub"]))
         if user is None or user.deleted:
             raise unauthorized("Account not found")
+        if user.verification_status != "verified":
+            own_account = request.endpoint in ("users.get_user", "users.update_user") and kwargs.get("user_id") == user.id
+            if not own_account:
+                raise forbidden(WAITING_MESSAGES[user.verification_status])
         g.user = user
         return view(*args, **kwargs)
 
