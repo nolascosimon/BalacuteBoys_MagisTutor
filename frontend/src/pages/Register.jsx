@@ -72,6 +72,11 @@ export default function Register() {
         <BrandMark />
         <h1>Join MagisTutor.</h1>
         <p>Students ask for help, tutors and instructors offer their time, and organizations keep track of the hours.</p>
+        <ul className="auth-points">
+          <li>Free for every XU student</li>
+          <li>Tutors and instructors are approved by an admin</li>
+          <li>Confirmed sessions count as volunteer hours</li>
+        </ul>
       </div>
       <div className="auth-main">
         <div className="auth-card">

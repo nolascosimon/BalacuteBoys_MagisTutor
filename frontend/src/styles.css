@@ -81,12 +81,13 @@ h3 {
 
 .logo-card {
   display: block;
-  height: 44px;
+  height: 40px;
   width: auto;
-  padding: 14px 20px;
+  padding: 12px 22px;
   box-sizing: content-box;
-  border-radius: 16px;
-  background: white;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(12, 24, 82, 0.35), 0 0 0 6px rgba(255, 255, 255, 0.16);
   align-self: flex-start;
 }
 
@@ -549,22 +550,57 @@ td {
 
 .auth-layout {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1.05fr 1fr;
   min-height: 100vh;
+  background: #ffffff;
 }
 
 .auth-side {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 48px;
-  background: linear-gradient(145deg, #2a3fb3, #4262f0 60%, #5f7bff);
+  padding: 64px 72px;
+  overflow: hidden;
+  background: linear-gradient(150deg, #1f2f95 0%, #3550dd 55%, #5b78ff 100%);
   color: white;
 }
 
+.auth-side::before,
+.auth-side::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.auth-side::before {
+  width: 460px;
+  height: 460px;
+  top: -170px;
+  right: -150px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 70%);
+}
+
+.auth-side::after {
+  width: 380px;
+  height: 380px;
+  bottom: -150px;
+  left: -120px;
+  background: radial-gradient(circle, rgba(255, 222, 89, 0.28), rgba(255, 222, 89, 0) 70%);
+}
+
+.auth-side > * {
+  position: relative;
+  z-index: 1;
+}
+
 .auth-side h1 {
-  font-size: 40px;
-  margin: 28px 0 12px;
+  max-width: 520px;
+  margin: 40px 0 14px;
+  font-size: 46px;
+  line-height: 1.1;
+  letter-spacing: -0.5px;
 }
 
 .auth-side h1 span {
@@ -572,35 +608,105 @@ td {
 }
 
 .auth-side p {
-  max-width: 420px;
+  max-width: 440px;
+  margin: 0;
   font-size: 17px;
-  opacity: 0.9;
+  line-height: 1.6;
+  opacity: 0.92;
+}
+
+.auth-points {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 440px;
+  margin: 34px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-points li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.auth-points li::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffde59' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center / 14px no-repeat;
 }
 
 .auth-main {
   display: grid;
   place-items: center;
-  padding: 32px 20px;
+  padding: 40px 24px;
+  background: linear-gradient(180deg, #f7f9ff, #eef2fc);
 }
 
 .auth-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 420px;
+  padding: 40px 36px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 20px 50px rgba(31, 47, 149, 0.1), 0 2px 6px rgba(27, 36, 55, 0.05);
 }
 
 .auth-card h2 {
-  font-size: 26px;
-  margin-bottom: 6px;
+  margin: 0 0 6px;
+  font-size: 28px;
+  letter-spacing: -0.3px;
 }
 
 .auth-card .muted {
-  margin: 0 0 22px;
+  margin: 0 0 26px;
+}
+
+.auth-card form.stack {
+  gap: 16px;
+}
+
+.auth-card input,
+.auth-card select {
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+.auth-card button[type="submit"],
+.auth-card button[type="button"] {
+  width: 100%;
+  margin-top: 4px;
+  padding: 13px 18px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #3550dd, #5b78ff);
+  font-size: 15px;
+  box-shadow: 0 8px 18px rgba(53, 80, 221, 0.3);
+}
+
+.auth-card button[type="submit"]:hover,
+.auth-card button[type="button"]:hover {
+  background: linear-gradient(135deg, #2b43c4, #4a68f0);
 }
 
 .auth-card .switch {
-  margin-top: 18px;
+  margin: 22px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
   text-align: center;
   font-size: 14px;
+  color: var(--muted);
+}
+
+.auth-card .switch a {
+  font-weight: 700;
 }
 
 @media (max-width: 760px) {
@@ -615,11 +721,20 @@ td {
   }
 
   .auth-side {
-    padding: 28px 24px;
+    padding: 32px 24px;
   }
 
   .auth-side h1 {
-    font-size: 28px;
+    margin-top: 24px;
+    font-size: 30px;
+  }
+
+  .auth-points {
+    display: none;
+  }
+
+  .auth-card {
+    padding: 28px 22px;
   }
 }
 

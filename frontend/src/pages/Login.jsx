@@ -27,6 +27,11 @@ export default function Login() {
           Learn together, the <span>Magis</span> way.
         </h1>
         <p>Find peer tutors, instructors and organizations at Xavier University who can help you with your subjects.</p>
+        <ul className="auth-points">
+          <li>Free for every XU student</li>
+          <li>Tutors and instructors are approved by an admin</li>
+          <li>Confirmed sessions count as volunteer hours</li>
+        </ul>
       </div>
       <div className="auth-main">
         <div className="auth-card">
